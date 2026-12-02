@@ -1,5 +1,65 @@
 # 2.0.1 实现与验证记录
 
+## 2026-12-02 巡检修复独立测试退回后的本地复测
+
+起点为后端 `master@83f4aed` 加上上一轮交付的未提交改动。修前副本按该起点重建。使用本机 Java 21、Maven 3.9.11、PostgreSQL 17.11、Redis 8.10.1 与实际 Jedis 连接池。所有账号、日志、消息、制品均为合成数据。独立测试结论仍由测试方填写。
+
+| 事项 | 修前证据 | 修后行为和证据 |
+|---|---|---|
+| QA-MNT-1、L1、L2：构建日志的套餐资格 | 同层 PG 9 项中 3 项失败。在另有活跃 Pro 时，游客过期日志仍在。ACTIVE/FREE 或月付宽限恰好结束也会错误保留旧日志。 | 调度 → 按 UTC 计算套餐截止 → 原生仓库方法按页删除。只左联有效月付、年付订阅，游客及无有效付费者使用 Free。所有原生占位符显式绑定。按已有商业权益规则，ACTIVE 且周期为空或结束后尚不足 24 小时有效，整 24 小时回到 Free。 |
+| QA-MNT-2：UTC 无时区列 | 上海会话下，6 天 20 小时样本与显式 TIMESTAMPTZ 截止比较得到 true，与 UTC TIMESTAMP 截止比较得到 false。旧 Hibernate 仓库入口在本机未触发该样本误删，未证实线上发生过误删。 | 同一上海会话内调用真实仓库，四个截止参数均为 UTC LocalDateTime。覆盖 Free、月付、年付、取消及商业宽限前、整点、后各 1 微秒。每种套餐严格删除早于截止的记录，保留截止、截止后 1 微秒及 6 天 20 小时样本。另由真实调度入口验证游客及跨页清理。 |
+| QA-MNT-3：中断、清理锁和租约 | 真实单连接池持续占用 150 ms。修前两个清理任务（正常返回、抛业务异常）均出现 RedisConnectionFailureException，锁仍在、中断标志被消耗，后者丢失主异常。单独关闭部署租约会留下执行键。先调用旧 stillOwned 检查并发位时，检查消耗中断位、跳过并发位归还，随后执行键可以释放，但账号计数仍在。另复现仅比对执行令牌时，旧构建可误减同一账号 TTL 到期后重新领取的并发位。 | 释放命令独立借连接，单次有界 2 秒。原任务异常保留，解锁也失败时列入 suppressed 并告警。池最大等待设为 8 秒测试争用：短占用时两例分别 0.161/0.165 秒完成并归还令牌。持续占用时约 2 秒返回，工作器两项释放合计 4.05 秒并分别告警。Redis 中仍有 TTL。令牌易主和计数重建均有真实 Lua 回归。 |
+| QA-MNT-3、M2：真实生命周期及恢复 | 在途任务可能在 Spring 中断时持有清理锁、执行租约或构建并发位。Boot 3.4.3 每阶段默认 30 秒，独立 Spring 6.2 Context 默认 10 秒，仓库 Pod 清单总宽限为 90 秒。 | 关闭后停止领新消息。5 秒后打断已完成 BUILDING 领取的恢复任务（数据库领取和终态由仓库替身提供，Spring Context、Redis、PEL 与连接池为真实组件）。有、无主动重设中断位两种情形均先归还并发位及执行租约，再停 Jedis，调度线程退出时保留中断位。约 5.2 秒完成。原消息仍在 PEL，另一消费者按终态接管并 ACK。保留现有的 5 秒在途等待设置。 |
+| M1：latest READY 托管续租 | 两个对照在修前已经通过，是原交付的测试缺口。 | 真实调度、PG 和临时文件，冻结可预期的订阅到期值，用账户权益替身提供快照。付费 latest 保留原文件及指针，预览续至账期末加 3 天托管宽限，再叠加历史保留期。免费对照的过期文件被删并落删除时间。三天只用于托管契约。 |
+| L3：Flyway 并发启动 | 本地解析的 Flyway PostgreSQL 10.20.1 尝试非阻塞 advisory 锁再做重试，单次数据库 lock_timeout 无法限定整个重试时间。 | 两个真实 Boot/Flyway 实例共用本机随机 schema。观测到第一个实例持有 advisory 锁并执行 8 秒合成迁移。第二个实例 8.137 秒后成功，V2 只应用一次且迁移内读到 5s。另一个 DDL 锁实验在 5.109 秒收到 55P03，回滚完整，解锁后重跑成功，业务连接为 0。 |
+
+按下节准备回环地址的两个专用库和环境变量，在后端目录顺序运行以下命令。
+
+```sh
+mvn -o -Dtest=CleanupSchedulerPostgresTest,DeploymentWorkerRecoveryTest,DeploymentWorkerArtifactFailureTest,DeploymentNotificationPolicyTest,SchedulerShutdownTest,FlywayLockTimeoutPostgresTest,RetainedDeploymentConcurrencyPostgresTest,ActivePreviewServiceTest,RetainedContentCheckArtifactTest test
+mvn -o test
+PREVIEWSHIP_TEST_POSTGRES_URL="${PREVIEWSHIP_TEST_POSTGRES_URL%/*}/previewship_test" mvn -o -Dtest=AdminAnalyticsOutcomePostgresIntegrationTest test
+python3 ../docs/version/2.0.1/verify-local-migrations.py
+git diff --check
+git -C .. diff --check
+```
+
+定向 9 类 124/124 通过。全量 Maven 用时 5 分 47 秒，共 1,155 项，1,142 通过、0 失败、0 错误、13 条件跳过。在另一专库补跑经营报表 5/5 后，累计 1,147 项通过，余下 8 项为真实 OpenRouter 网络测试。后端与根仓 git diff --check 均通过。历史迁移 V2–V42、V44–V46 共 44 个与 14 项数据/约束检查通过。Redis 永久不可用或进程被强杀时，清理锁（本项任务 30 分钟）、执行租约（90 秒）及账号并发计数（10 分钟）仍依赖 TTL。已入 PEL 的消息可在恢复后接管。本文实测范围为隔离本机，生产锁图、线上数据和发布效果仍待独立观测。
+
+## 2026-12-02 后端清理、迁移等待与停机（本地）
+
+后端基线 `master@83f4aed`，本机 Java 21、Maven 3.9.11、临时 PostgreSQL 17.11、临时 Redis 和合成文件。群内巡检提供了发版等锁、连接池耗尽和退出期间 Redis 报错的时间线。下表的锁、查询数和耗时均来自独立本机实验，生产阻塞者和完整锁链未取证。
+
+| 验收项 | 修前与修后实测 |
+|---|---|
+| 零候选项目 | 每项目只有 latest。旧入口 360 项目 722 条 Hibernate SQL，两次采样分别为 514 和 466 ms。旧入口放大到 36,000 项目，同一事务持续超过 3 分钟，独立连接对首项目 `FOR UPDATE NOWAIT` 失败，随后主动结束实验。新入口同数据两种规模各 2 条 SQL，最终全量样本分别 14 ms、50 ms。 |
+| 真实待删项 | 扫描以轮初最大部署 ID 为上界，每页最多 128 个候选；按套餐、到期、历史排名、恢复类型、在途来源和删除标记筛选。260 条合成记录含 1 条已删除，其余 259 条跨三页处理，实际 1,040 条 SQL、456 ms，原删除时间戳保留。 |
+| 锁与文件 | 每条用现有项目锁协议，遇在途写入 `SKIP LOCKED`；锁内用同一谓词重查。测试在首条临时文件操作时从独立连接验证该项目锁仍在、其他项目可写、后续状态变化受保护；最终全量样本单条事务 15 ms（含探针），测试结束后首条可再次加锁。文件系统仅在本条事务内 unlink，扫描不持有连接。普通保留清理遇非空目录时旧实现误记已删除，新实现保留资格，解除障碍后成功；封禁和主动删项目沿用原逻辑撤销语义。 |
+| 权益及恢复 | 配额排除 latest、未成功发布和技术审核恢复副本，以创建时间、ID 稳定排序。latest 仍遵循自身到期时间，当前 READY 有有效付费托管时先刷新租约。实测免费与付费数量差异、INTERNAL、技术恢复期限、在途重发保护、页中已删除及失败重试；既有两种并发重发顺序复测。 |
+| 构建日志与任务锁 | 按原套餐截止时间分批删除，260 条跨页，付费期限内的日志保留。两个每日任务共用专用调度线程，默认调度器可继续工作。令牌 Lua 在任务边界续期，易主后停止领下一项，旧持有者无法解开新锁。 |
+| Flyway | 新建迁移独占连接，加载实际 Boot 配置。一个受控共享锁阻止测试迁移的 ALTER。旧版触发测试的 9 秒 statement_timeout（57014），新版约 5.1 秒触发 lock_timeout（55P03）；先创建的表和版本 2 均未提交。释放锁后同一迁移一次成功，迁移内读到 5s，业务连接读到 0。既有 44 个迁移至 V46 和 14 项历史检查通过。 |
+| Spring 生命周期 | 旧版真实 Context 关闭先停止模拟 Redis，任务尚未解锁。新调度器参与先于 Jedis 的 stop 阶段，拒绝延迟任务，先排空 5 秒再中断慢任务。真实临时 Redis 中，关闭在途 worker 后执行租约已释放，原消息留在 PEL，由新消费者恢复并 ACK。运行中获取 Redis 锁异常继续向调度入口传播。 |
+
+**复跑环境与命令**
+
+在回环地址的全新临时 PG 建 `previewship_analytics_regression`、`previewship_test` 两库，按迁移版本顺序初始化两个 public schema（直接查表的既有报表测试需要）。自动化改写的 schema 均限本机测试库。设置 `PREVIEWSHIP_TEST_POSTGRES_USER`、`PREVIEWSHIP_TEST_POSTGRES_PASSWORD` 为该实例的合成凭据，`PREVIEWSHIP_TEST_POSTGRES_URL=jdbc:postgresql://127.0.0.1:<port>/previewship_analytics_regression`。
+
+```sh
+# 在 backend 目录顺序运行，避免并发 javac 重写同一 target。
+mvn -o -Dtest=CleanupSchedulerPostgresTest,FlywayLockTimeoutPostgresTest,SchedulerShutdownTest,DeploymentWorkerRecoveryTest,DeploymentNotificationPolicyTest,ActivePreviewServiceTest,RetainedContentCheckArtifactTest,RetainedDeploymentConcurrencyPostgresTest test
+mvn -o test
+PREVIEWSHIP_TEST_POSTGRES_URL="${PREVIEWSHIP_TEST_POSTGRES_URL%/*}/previewship_test" mvn -o -Dtest=AdminAnalyticsOutcomePostgresIntegrationTest test
+python3 ../docs/version/2.0.1/verify-local-migrations.py
+git diff --check
+git -C .. diff --check
+```
+
+基线独立副本重放 4 项探针，查询数、删除失败标记、Flyway 锁与关闭顺序均命中预期失败。开发中有一次大套件与增量编译共用 target 导致类装载错误，该轮作废。真实关闭测试还暴露了中断计时与独立 Spring Context 的 10 秒阶段上限重合的问题。将中断提前到 5 秒后，原慢任务用例连续三轮释放真实租约并恢复消息。
+
+最终 8 类定向回归 64/64 通过。最终全量 1,139 项，1,126 通过、0 失败、0 错误、13 条件跳过，用时 5 分 35 秒。第二个隔离库补跑经营报表 5/5，通过总数为 1,131；余下 8 项为需真实 OpenRouter 网络的用例。
+
+实测时单条项目锁覆盖该文件的 unlink 和数据库提交，存储挂起可能延长该条。物理删除后数据库提交失败时，下一轮会重查并幂等处理缺失文件。Redis 在单次超长操作中到期、强制杀进程或底层调用长时间不响应中断时，仍依赖项目锁、执行令牌、PEL 和 TTL 恢复；本地数据不代表生产耗时或远端存储表现。
+
 ## 2026-12-02 到期清理与提醒的单条事务（M-R2-1）
 
 后端基线为 `master@f4cef34` 加本轮开始时已有的 41 个已跟踪修改和 4 个未跟踪文件。验证使用 Java 21.0.9、Maven 3.9.11 和临时 PostgreSQL 17.11 实例。新回归在回环地址的专用库内新建随机 schema，由 Flyway 执行到 V46。调度入口、Spring 事务代理、JPA、登记和投递 SQL 均走实际实现；Redis、渠道、邮箱供应商使用本地替身。
