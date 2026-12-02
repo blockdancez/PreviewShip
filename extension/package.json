@@ -2,7 +2,7 @@
   "name": "previewship",
   "displayName": "PreviewShip",
   "description": "Upload HTML, Markdown, PDF, or static build output from VS Code/Cursor and get a fixed share link—no Git, domain, or server setup.",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "publisher": "previewship",
   "icon": "resources/icon.png",
   "license": "MIT",

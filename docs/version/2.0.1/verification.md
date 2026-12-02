@@ -1,5 +1,77 @@
 # 2.0.1 实现与验证记录
 
+## 2026-12-02 到期清理与提醒的单条事务（M-R2-1）
+
+后端基线为 `master@f4cef34` 加本轮开始时已有的 41 个已跟踪修改和 4 个未跟踪文件。验证使用 Java 21.0.9、Maven 3.9.11 和临时 PostgreSQL 17.11 实例。新回归在回环地址的专用库内新建随机 schema，由 Flyway 执行到 V46。调度入口、Spring 事务代理、JPA、登记和投递 SQL 均走实际实现；Redis、渠道、邮箱供应商使用本地替身。
+
+| 同批三条（按实际处理顺序） | 改前：提交后的数据库 | 改后：提交后的数据库 |
+|---|---|---|
+| `cleanupExpiredPreviews` | 三条均为 READY，无 EXPIRED 登记；入口返回时抛出 `UnexpectedRollbackException` | 第一、三条均为 EXPIRED，各一条 PENDING 登记；第二条 READY，无登记 |
+| `sendPreviewExpiryReminderEmails` | 三条均为 READY，无 REMINDER 登记；入口返回时同样抛出异常 | 三条仍为 READY，第一、三条各一条 PENDING 登记，第二条无登记 |
+
+两组都在实际 `register` 的 MANDATORY 事务代理**内部**执行真实登记、更新部署上的测试探针并 flush，然后仅对当轮第二条抛出 `IllegalStateException`。探针使没有部署状态转换的提前提醒也能验证原子性。两个入口均访问全部三条。在调度返回后的新事务按行回读，探针改前为 `0/0/0`，改后为 `1/0/1`。随后单独运行 `deliverDue`，前后两条各投递一次，中间条零次。移除瞬时故障后，再跑同一入口和发送器，中间条才首次投递，三条合计三次。清理样本均为 Vercel，失败条的删除替身计数在下一轮后为两次。
+
+**实现与复审**
+
+- `CleanupScheduler` 的两个入口挂起外层事务，沿用原有整轮 Redis 锁和每用户权益快照。候选扫描仅传部署和项目 ID。每条在 `TransactionTemplate` 中取得既有项目行锁，重查 latest、状态、期限和托管权益。部署更新与认领登记共享该条事务，日志保留失败部署 ID 和异常。
+- `DeploymentRepository` 的历史 Vercel 扫描排除当前 latest，单条处理时再核对，防止失败的 latest 被历史路径单独写成 EXPIRED。实测历史 SUPERSEDED 部署在事务内是受管实体，处理后变为 EXPIRED，当前版本保持 READY。
+- 未入组旧提醒在提交后领取原 7 天 Redis 去重键。提交失败时零预留、零发信；供应商替身抛错后释放本次预留，下轮成功，再次扫描去重。付费租约续期持久化、INTERNAL 跳过、宽限/托管到期通知在提交后调用均经测试。入组路径继续由 V46 账本异步投递；C4 换版、双唯一键及发送阶段沿用原实现。
+- 渠道撤站、清除 current 和写过期页发生在数据库提交前。数据库回滚后，已执行的渠道操作可能仍然生效，原 READY 记录仍符合条件时下一轮重新核验并重试该部署。现有渠道实现对部分删除/写页错误记告警，数据库 EXPIRED 本身不能证明远端撤站成功。已有 Redis 锁租期分别为 9/14 分钟，本次验证了锁内执行顺序，未测超过租期的运行。
+- 业务文件为 `worker/CleanupScheduler.java`、`repo/DeploymentRepository.java`。测试文件为新增 `service/CleanupSchedulerPostgresTest.java` 及适配候选查询和事务依赖的 `worker/DeploymentNotificationPolicyTest.java`。本次无新增迁移或配置。
+
+**复跑命令与环境**
+
+数据库定向套件通过 `PREVIEWSHIP_TEST_POSTGRES_URL`、`PREVIEWSHIP_TEST_POSTGRES_USER` 和 `PREVIEWSHIP_TEST_POSTGRES_PASSWORD` 指向新建的本机 `previewship_analytics_regression`；两个库的 `public` schema 均需预先执行现有迁移，供直接查表的报表测试使用；第三条使用其测试限定的第二个本机库 `previewship_test`。所有真实 OpenRouter 测试关闭。
+
+| 命令 | 结果 |
+|---|---|
+| `mvn -o '-Dtest=CleanupSchedulerPostgresTest#middleRegistrationRollsBackOnlyItsOwnDeployment' test` | 修前首次复现；保留修前业务源码的临时副本上用最终测试再次复现，2 项均因整批回滚而失败。相同测试在修后定向套件通过。 |
+| `mvn -o -Dtest=CleanupSchedulerPostgresTest,DeploymentNotificationPolicyTest,ActivePreviewServiceTest,HostingEntitlementServiceTest,SubscriptionLifecycleNotificationServiceTest,AdminAnalyticsAcquisitionPostgresRegressionTest test` | 6 类 48 项，全部通过，含新增 6 项及 C4/V46 真实 PostgreSQL 回归。 |
+| `mvn -o -Dtest=AdminAnalyticsOutcomePostgresIntegrationTest test` | 5/5 通过。 |
+| `python3 docs/version/2.0.1/verify-local-migrations.py`（根仓） | PG 17.11 顺序执行 44 个迁移（V2–V42、V44–V46），14 项历史兼容及约束检查通过。 |
+| `mvn -o test`（最终全量） | 1128 项，1115 通过、0 失败、0 错误、13 条件跳过，耗时 5 分 39 秒。另库已补验其中 5 项，合计 1120 项通过，余下 8 项需访问真实 OpenRouter。 |
+| `git diff --check`（后端、根仓） | 通过。另对新增的 PostgreSQL 回归文件做了空白检查。 |
+
+首轮全量的 1 项失败来自临时库准备：`AdminAnalyticsRepositoryPostgresIntegrationTest` 在 `public` 缺少 `product_events`。给同一本机临时库的 `public` 执行现有迁移后，`mvn -o -Dtest=AdminAnalyticsRepositoryPostgresIntegrationTest test` 单项通过，再重跑上述全量通过。两轮之间只补测试库迁移。临时实例已关闭。根仓基线 `main@a5d9dfe`，本次仅更新本文及仅本地留存的任务单后端栏。后端本地复审通过，交独立复验；STG 实际邮箱送达、OAuth、Stripe 及发布仍待负责人安排。
+
+## 2026-12-01 增长 v5 独立测试退回修复
+
+业务仓基线 `master@f4cef34`。Java 21、Maven 3.9.11、PostgreSQL 17.11；仅使用本机回归库的隔离 schema、合成账号和 HTTP 替身。工作区保留原有未提交改动。未操作共享环境、外部支付或邮件服务。
+
+| 项目 | 触发条件、修复与验证 |
+|---|---|
+| B1、B3 | 首次曝光的 UTC 无时区时间直接与带时区数据库时钟比较，会受会话时区影响。实验查询现绑定服务端统一计算时点的 UTC 时间，过期/封禁后仍保留的 ready_at 按全站成功状态集过滤。真实 PostgreSQL 会话 Asia/Shanghai 验 6 天 20 小时、整 7 日、BLOCKED 的实验 ready、owned 和单跳 readyVisitors。 |
+| B2 | 结算入口统一规范化 surface 和 trigger，服务端核对认领入组、最新部署与实际恢复资格；不符合条件的邮件入口回到通用 Billing。定向测试通过模拟资格服务验证拒绝及成功分支，使用合成上下文。 |
+| BF4 | 手动重发与订阅恢复在同一项目行锁下查找同源进行中任务。两个 PostgreSQL 会话确认真实锁等待；自动恢复先行时手动 HTTP 请求返回 409，手动先行时返回 201 并由回调复用。两种顺序均只有一个子部署和一次入队，只有手动优先消费一次重发额度。已存在的手动任务不计作订阅自动恢复通知。 |
+| C4/M6 | V46 保存调用供应商前的阶段证明，项目每种通知限一封。旧任务被领取但尚未发送时换版可重新登记；已发送的类型沿用原记录，未知回执保留 REVIEW，另一类可在最新部署实际到期时发送。PG + 本机 HTTP 替身核对并发、邮件中的新版部署 ID、幂等键、两种终态以及 V45 历史兼容规则。 |
+| M7 | 对同一账号 40 个过期项目逐个刷新权益会重复读取订阅。展示层改为复用本次请求已有的账号快照，结算及发送时仍重新核验。隔离 PostgreSQL / Hibernate 逐项实测 41 条订阅查询降至 1 条（含请求起始读取）。该数字仅指账号订阅查询，项目和制品资格仍逐项核验。 |
+
+定向测试 `mvn -o -Dtest=AdminAnalyticsAcquisitionPostgresRegressionTest,AdminAnalyticsServiceTest,AdminAnalyticsRepositorySqlShapeTest,StripeControllerRetentionContextTest,BillingOfferServiceTest,DeployServiceRedeployLatestTest,SubscriptionHostingServiceTest,RetainedDeploymentConcurrencyPostgresTest,ConsoleControllerTest test`。数据库 URL 仅限本机 `previewship_analytics_regression`，其他环境跳过专用并发回归。迁移验证从根仓运行 `python3 docs/version/2.0.1/verify-local-migrations.py`，44 项迁移至 V46 通过，临时实例已销毁。
+
+最终定向共 80 项全部通过。全量 `mvn -o test` 用时 5 分 37 秒，1122 项中 0 失败、0 错误、13 项条件跳过。另用新建的本机 PostgreSQL 测试实例运行 `mvn -o -Dtest=AdminAnalyticsOutcomePostgresIntegrationTest test`，5/5 通过，该实例已销毁。合并两次运行共通过 1114 项，其余 8 项为需要真实网络模型的用例。本地后端及根仓版本文件 `git diff --check` 通过。前端组合态、受控邮件送达、真实支付与生产链路交独立测试另验。
+
+## 2026-12-01 增长 v5 后端本地验证
+
+后端基线 `master@f4cef34`，Java 21、Maven 3.9.11、PostgreSQL 17.11。数据库数据与制品均为本机合成样本。
+
+| 检查 | 本地结果 |
+|---|---|
+| `mvn -o -Dtest=<下列测试类> test` | 22 类、206 项全部通过。涵盖两个上传入口、认领维度与权限、恢复资格与 Checkout、验签与重复 Webhook、原链接和保留制品、管理员权限与归因。 |
+| `mvn -o test` | 1117 项（含本次追加两项），用时 5 分 28 秒，0 失败、0 错误。13 项受环境限制跳过，其中 5 项数据库测试在指定库名下单独通过，8 项真实 OpenRouter 调用按本地测试范围未启用。两次运行合并共验证 1109 项。 |
+| `mvn -o -Dtest=AdminAnalyticsOutcomePostgresIntegrationTest test` | 使用该测试限定的独立本机 `previewship_test` 运行，5/5 通过。 |
+| `python3 docs/version/2.0.1/verify-local-migrations.py` | 在临时 PostgreSQL 实例上顺序执行 43 个迁移至 V45，验证历史认领未入组、没有预填通知、badge 约束及既有迁移规则。 |
+| `AdminAnalyticsAcquisitionPostgresRegressionTest` | 使用本机 `previewship_analytics_regression` 中的隔离 schema，Flyway 从空库执行至 V45，7/7 通过。覆盖多页曝光七日去重、已有账号认领、来源历史桥唯一性、订阅首次激活、30 分钟窗口、4 线程合计 8 次登记和 8 次抢占发送与响应丢失重试。90 天窗口、1 万条合成旅程的单跳查询在定向运行中 `EXPLAIN ANALYZE` 为 213.84 ms。 |
+
+定向测试类（从独立后端仓运行）：
+
+```sh
+mvn -o -Dtest=GuestDeploymentControllerTest,GuestDeploymentServiceTest,DeploymentArtifactServiceTest,PublicProductEventGateTest,AdminAnalyticsRepositorySqlShapeTest,AdminAnalyticsAcquisitionPostgresRegressionTest,SubscriptionHostingServiceTest,StripeControllerRetentionContextTest,AdminAnalyticsRepositoryPostgresIntegrationTest,AdminAnalyticsPinnedHttpTest,GoogleOAuth2FailureHandlerTest,BillingOfferServiceTest,StripeControllerWebhookRetryTest,ConsoleControllerTest,ProductEventServiceTest,DeployServiceRedeployLatestTest,DeployServiceGuestDeploymentTest,DeployServiceUploadPackagingTest,SubscriptionCheckoutServiceTest,StripeControllerAttributionTest,AuthControllerTest,OAuthAnalyticsBridgeServiceTest test
+```
+
+邮件使用本地 HTTP 替身，支付回调使用合成签名，恢复测试使用原项目名与本机保留 ZIP 的实际字节。STG Google 授权、邮件投递、Stripe 测试模式付款至恢复以及前后端浏览器联调须单独验收。发布与停发条件见[上线说明](release.md#2026-12-01-增长-v5-后端发布顺序)。
+
+本次补测在 `mvn -o -Dtest=AdminAnalyticsAcquisitionPostgresRegressionTest,AdminAnalyticsServiceTest,AdminAnalyticsPinnedHttpTest,AdminAnalyticsOverviewCacheTest,ConsoleControllerTest,SubscriptionHostingServiceTest test` 中通过 64/64 项。新增的序列化回归在修正前观测到旧数据会返回空对象字段值（`null`），修正后缺失指标对象时省略字段，零分母仍明确返回 `readyRate:null`。两个报告窗口共用响应中的服务端计算时点。项目列表的 MockMvc 请求在可读保留制品和既有恢复任务并存时返回 `RESTORING`、`autoRestoreEligible=false` 和 `restorable=true`，无需调用购买资格服务。前端展示与数据库替身之外的恢复链路须独立验收。
+
 ## 2026-11-26 备用模型与审核输入
 
 Backend 基线 `c2588c7`。旧版客户端在生产同类参数契约下复现 `AI_HTTP_ERROR`。真实网关的合成请求确认，仅替换输出字段时，故障通道仍会以 HTTP 400 拒绝零温度。新版按本次实际模型分别构造主请求和纠正请求。离线契约覆盖原模型自纠、主备互换、自定义旧模型、严格结构化响应及输出额度。

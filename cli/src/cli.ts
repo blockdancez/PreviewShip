@@ -726,7 +726,7 @@ async function main() {
       console.log(HELP_TEXT);
       process.exit(EXIT_SUCCESS);
     }
-    console.log('1.0.0');
+    console.log('1.0.13');
     process.exit(EXIT_SUCCESS);
   }
 

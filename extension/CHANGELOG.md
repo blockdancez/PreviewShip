@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.13] - 2026-12-02
+
+### Fixed
+- 对齐后台内容安全审核终态与部署结果提示：明确区分发布前拦截（`FAILED`）与已上线后访问受限（`BLOCKED`），并引导前往控制台查看详情与整改
+- 修复审核终态一致性：仅在服务端确认已完成高置信安全复核（`verifiedSafeRecheck: true`）时提示正在恢复访问；自动复核期间隐藏历史整改条目，未决终态不再误报正在恢复
+- 细化不可检出编码内容（`OPAQUE_CONTENT_UNINSPECTED`）、已撤销历史版本（`CONTENT_RISK_VERSION_REVOKED`）与纯技术故障免重传重试提示
+
 ## Unreleased
 
 ### Added

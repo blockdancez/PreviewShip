@@ -3,7 +3,7 @@
   "name": "io.github.blockdancez/previewship",
   "title": "PreviewShip MCP",
   "description": "Deploy HTML, Markdown, PDF, and static build output to fixed shareable PreviewShip preview URLs.",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "websiteUrl": "https://previewship.com/docs/mcp",
   "repository": {
     "url": "https://github.com/blockdancez/PreviewShip",
@@ -15,7 +15,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "previewship-mcp",
-      "version": "1.0.14",
+      "version": "1.0.15",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

@@ -1,6 +1,6 @@
 {
   "name": "previewship",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "description": "Publish HTML, Markdown, PDF, and React/Vue/Vite/Next build output to fixed PreviewShip preview URLs from the CLI.",
   "keywords": [
     "deploy",

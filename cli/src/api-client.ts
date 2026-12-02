@@ -17,7 +17,7 @@ import { ApiError } from './types.js';
 const REQUEST_TIMEOUT_MS = 10_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-const PKG_VERSION = '1.0.11';
+const PKG_VERSION = '1.0.13';
 
 /**
  * PreviewShip HTTP 客户端

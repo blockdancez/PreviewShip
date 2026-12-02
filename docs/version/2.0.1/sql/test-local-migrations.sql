@@ -1,5 +1,5 @@
 -- 仅供 verify-local-migrations.py 的新建本机临时库使用；禁止用于共享环境。
--- 依赖 V40–V42、V44 和 test-local-legacy-seed.sql；事务回滚合成变更，可重复本机验收。
+-- 依赖 V40–V42、V44、V45 和 test-local-legacy-seed.sql；事务回滚合成变更，可重复本机验收。
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 DO $$
@@ -8,6 +8,31 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM content_risk_checks WHERE deployment_id = 9000001 AND input_ref IS NULL AND status = 'COMPLETED') THEN
         RAISE EXCEPTION '历史审核记录被改写或回填';
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM projects WHERE id = 9000001 AND guest_claimed_at IS NULL AND NOT claim_notice_enrolled)
+       OR NOT EXISTS (SELECT 1 FROM users WHERE id = 9000001 AND first_ref IS NULL AND last_ref IS NULL)
+       OR EXISTS (SELECT 1 FROM project_claim_notices WHERE project_id=9000001) THEN
+        RAISE EXCEPTION 'V45 错误地回填历史认领、通知或来源';
+    END IF;
+    BEGIN
+        UPDATE users SET first_ref = 'other' WHERE id = 9000001;
+        RAISE EXCEPTION '来源允许值约束缺失';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    IF NOT EXISTS (SELECT 1 FROM project_claim_notices WHERE project_id=9000002 AND kind='REMINDER' AND dispatch_phase='UNSENT')
+       OR NOT EXISTS (SELECT 1 FROM project_claim_notices WHERE project_id=9000002 AND kind='EXPIRED' AND dispatch_phase IS NULL) THEN
+        RAISE EXCEPTION 'V46 对已领取与未领取旧记录的判定错误';
+    END IF;
+    -- V45 兼容写入没有阶段证明，V46 不得把它推断为可换绑。
+    INSERT INTO project_claim_notices(project_id,deployment_id,kind,state)
+        VALUES(9000001,9000001,'REMINDER','INELIGIBLE');
+    IF (SELECT dispatch_phase IS NOT NULL FROM project_claim_notices WHERE project_id=9000001 AND kind='REMINDER') THEN
+        RAISE EXCEPTION 'V45 发信记录被误判为已知阶段';
+    END IF;
+    BEGIN
+        UPDATE project_claim_notices SET dispatch_phase='UNVERIFIED' WHERE project_id=9000001;
+        RAISE EXCEPTION '发信阶段允许值约束缺失';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
     SELECT id INTO legacy_check FROM content_risk_checks WHERE deployment_id = 9000001;
     INSERT INTO content_risk_notifications(check_id, project_id, deployment_id, dedupe_key)
     VALUES (legacy_check, 9000001, 9000001, repeat('b', 64)), (legacy_check, 9000001, 9000001, repeat('b', 64));

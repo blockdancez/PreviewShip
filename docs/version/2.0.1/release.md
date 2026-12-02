@@ -1,5 +1,11 @@
 # 配置、上线与回滚
 
+## 2026-12-01 增长 v5 后端发布顺序
+
+1. 若已有 V45 发送器，先停止其领取并等在途请求结束，再由后端 Flyway 从 V44 顺序执行 [V45、V46](sql/README.md)，保留历史项目、归因数据和订阅记录。新认领入组 `previewship.claim-notices.enroll=false`、过期召回 `previewship.claim-notices.recall=false` 为默认值。新账本的提前提醒开关 `previewship.claim-notices.reminder` 默认开启，只处理已入组项目。
+2. 全部实例升级至识别 V46 发送阶段的版本后，检查旧 Console 的发布、认领、通用 Billing 和管理员查询，再发布兼容新字段的 Console。通过测试支付、验签回调、原制品和原 URL 的恢复验收后，再开启入组与召回。单独开启前端 v5，记录首次有效曝光时间。
+3. 需停发时关闭对应的 reminder、recall，暂停新入组时关闭 enroll。回滚前端可关闭实验或恢复前一版静态资源。后端回退版本必须识别已入组项目及持久幂等记录，否则旧提醒可能重发。保留 V45、V46 新列、账本及新旧邮件链接到通用 Billing 的能力。
+
 ## 2026-11-26 备用模型与审核输入
 
 本次仅需发布 Backend，无 SQL。应用默认将 `gpt-6.1-terra` 配为 `max_completion_tokens` 并使用供应商默认温度，预算沿用 `max-output-tokens`。自定义网关若使用同类参数契约，可用 `PREVIEWSHIP_CONTENT_RISK_COMPLETION_TOKEN_MODELS` 指定逗号分隔的完整模型 ID；列表以外的模型继续使用 `max_tokens` 和零温度。配置适用于模型实际参与的每一次调用。
