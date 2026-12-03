@@ -5,9 +5,19 @@
 本增量只需发布后端，与前端、业务连接池容量及数据库结构无联动。当前为本地自测，发布由负责人安排。
 
 1. 独立复验后使用已有流程构建镜像。选择旧实例每日清理已结束的时段滚动更新。旧实例仍运行旧事务和旧解锁逻辑。保留既有 V45/V46 迁移历史、Redis 整数并发计数和 Streams 消费组。新版为活跃并发计数增加同期限的 generation 键，计数重建后，旧执行者不能归还新版构建的并发位。无需预置或清理 Redis 键。
-2. 先确认新实例 Flyway 校验成功并就绪，再退出旧实例。若迁移因 PostgreSQL `55P03` 启动失败，保留健康实例，核实并解除实际阻塞后重试同一镜像。5 秒仅限制迁移连接的单次数据库锁等待；事务性迁移失败应回滚。历史非事务性迁移（如并发建索引）应检查对象和 Flyway history 后按该迁移处置。当前 Flyway PostgreSQL 10.20.1 使用非阻塞的 `pg_try_advisory_lock` 或 `pg_try_advisory_xact_lock` 并按重试策略协调多实例。迁移连接的 `lock_timeout` 无法限制整个启动耗时。本地同时启动两套真实 Boot 上下文，第二套用时 8.137 秒，迁移只执行一次。
+2. 先确认新实例 Flyway 校验成功并就绪，再退出旧实例。网站巡检补修后，Flyway 在 PostgreSQL 上持有会话级 advisory lock，以串行执行多个实例的迁移，并允许 V27 的并发索引构建完成。5 秒的 `lock_timeout` 仍只作用于迁移连接的单次数据库锁等待，业务连接沿用自身设置。若启动报 `55P03`，保留健康实例，核实阻塞来源。事务性迁移会回滚，解除外部阻塞后可以重试。曾在 V27 失败的环境，还需核对 Flyway history、索引定义及 `pg_index.indisvalid`、`indisready`。新配置不会重建历史失败留下的无效索引。
 3. 观察旧实例停机时的租约释放和新实例的 pending 接管。仓库所用 Boot 3.4.3 默认每停机阶段 30 秒，部署清单的 Pod 总宽限为 90 秒。调度器在关闭事件后先给当前任务 5 秒，随后中断，单次 Redis 资源释放最多等待 2 秒。真实释放失败会记录告警，遗留的清理锁或执行租约由 TTL 回收，部署消息由后续消费者恢复。下次日常任务后核对制品候选数、实际删除数、耗时、文件错误与构建日志删除数。新版本首次执行日志清理会按 Free 期限分批处理历史积压的游客日志，可同时抽查一条期限内游客日志与有效 Pro 日志仍在。抽查 latest 访问、有效保留版本重发和到期策略。结合数据库事务年龄、阻塞会话与连接池占用评估线上效果。
 4. 需要回退时可回退到识别 V46 的上一版后端镜像。已按既有期限清理的文件或日志不会随镜像回退恢复。旧镜像再次运行整轮长事务，避开清理窗口并关注迁移等待。
+
+**曾在 V27 失败的数据库。** 首先核对 `public.flyway_schema_history` 中版本 27 的状态。用以下只读查询确认索引及其定义。历史 SQL 含 `IF NOT EXISTS`，后续启动可能记录迁移成功，同时留下同名的无效索引。
+
+```sql
+SELECT indisvalid, indisready, indislive, pg_get_indexdef(indexrelid)
+FROM pg_index
+WHERE indexrelid = to_regclass('public.idx_deployments_project_created_id');
+```
+
+空库尚未到 V27 时查不到该索引是正常的。若确认为 `public.deployments(project_id, created_at DESC, id DESC)` 的同名 btree 索引且 `indisvalid=false`，由数据库负责人安排维护窗口，确认无其他实例正在迁移或重建该索引后，在事务外执行 `REINDEX INDEX CONCURRENTLY public.idx_deployments_project_created_id`，再复核三个状态均为 true。若 V27 尚未登记成功，再启动修复版核对迁移历史。上述两个恢复场景仅在隔离库演练；索引定义不符或 history 有失败记录时需先单独核实其状态。
 
 ## 2026-12-01 增长 v5 后端发布顺序
 
