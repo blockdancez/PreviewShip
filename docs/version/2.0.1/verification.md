@@ -1,5 +1,22 @@
 # 2.0.1 实现与验证记录
 
+## 2026-12-05 游客认领 P0 修复与 OAuth v1.3 旋转并发治理
+
+代码基线与交付提交：Console `be775e7` → `a8ec022`（26 个文件：15 个 `src/` 源码 + 11 个 `scripts/` 测试脚本，推送前逐字节核对 SHA-256 `6103d5398cf555969bb967ef1bfeb85cf67c247f97ec9c3e58d7dbe85b2f1b45`）；Backend `54fc232` → `5fc9e145`（含 `bf8a27a` 与 `5fc9e14`，已在 `origin/master`）；根仓基于 `e1eaa67` 归档。零新增 SQL 迁移，未触发真实付款或发信。
+
+| 验证维度 | 覆盖范围与结果 |
+| --- | --- |
+| 游客认领卡、布局与配额文案 | 覆盖 `/try` 与教程内联卡 8 语言降噪文案、Google/邮箱双保存按钮与已有账号入口、`FREE.max-projects = 1` 配额胶囊单复数格式化及多视口防溢出回归（`scripts/guest-recovery.test.mjs`、`scripts/guest-claim-layout.browser.mjs`、`scripts/growth-conversion-v5.test.mjs`）。 |
+| 全链路埋点与登录态 403 / 失败补记 | 覆盖 `guest_claim_cta_clicked` 独立事件、`content_uploader_experiment_assigned` 分流分母、`client_attempt_id` 与 `acquisition_id` 串联、前置拒绝无凭据匿名兜底上报 `guest_claim_failed`（不附项目/部署外键）；后端覆盖 `ClientProductEventContextServiceTest`、`GuestClaimPostgresIntegrationTest`、`GuestDeploymentServiceTest`、`ProductEventServiceTest`、`PublicProductEventGateTest`、`AdminAnalyticsAcquisitionPostgresRegressionTest` 的上下文隔离与事务外失败事件补记。 |
+| 过期边界 `urlStatus=EXPIRED` | 覆盖后台清理任务 10 分钟窗口内 `status='READY' && urlStatus='EXPIRED'` 与终态 `EXPIRED` 统一判定、停止内容安全轮询及隐藏不可访问链接，同时确保 `HOLD` / `FAILED` / `BLOCKED` / `SUPERSEDED` 不误判为过期（`scripts/deployment-rules.test.mjs`、`scripts/guest-recovery.test.mjs`）。 |
+| OAuth v1.3 跨标签旋转与后端先发兼容 | 覆盖 `previewship_rotate_acquisition_v2` 及旧名双作用域清理、Web Locks（`previewship_oauth_rotation_lock`）+ Cookie Store 回读屏障 + `expectedAcquisitionId` 条件轮换、存在待自动认领草稿时延后旋转以及旋转锁结算前埋点排队（前端 `scripts/first-party-analytics.test.mjs`、`scripts/guest-claim-hook.test.mjs`、`scripts/purchase-intent.test.mjs`；后端 `OAuthAnalyticsBridgeServiceTest`、`GoogleOAuth2SuccessHandlerTest` 含 `afterCommit` 302 重定向）。 |
+| Console 推送后复验与线上只读核对 | Node v22.23.4 下执行 `npm run test:unit`，395/395 通过（0 失败、0 跳过）；`git diff --check` 通过。`a8ec022` 推送 `origin/main` 后触发 Vercel Production 自动构建并完成（状态 `success`，GitHub Deployment ID `8307724930`，Vercel Deployment ID `4ZmdaN1yCLkKPeRLGEMLFapU6oTN`）。线上只读抽检 `https://previewship.com/`、`/es/try`、`/es/guides/html-to-page` 均返回 HTTP 200，主包由旧版 `main-DHsHFJRJ.js` 切换为 `/assets/main-CXAX23R_.js`，7 项核心特征全部命中线上产物：`guest_claim_cta_clicked`、`previewship_rotate_acquisition_v2`、`previewship_oauth_rotation_lock`、`urlStatus==="EXPIRED"`（命中主包及关联路由分片），`content_uploader_experiment_assigned`（命中 `/assets/public-content-DGVH23dr.js`），`Fija esta URL gratis` 与 `Lock this fixed URL for free`（命中 `/assets/guest-claim-result-card-DXoBEfb6.js`）。 |
+
+**已知能力边界与待验限制**：
+
+- **无 Web Locks 能力边界**：当浏览器或受限上下文不支持 `navigator.locks` 或拒绝申请互斥锁时，前端仅在尚未进入临界区的前提下退化为同步条件轮换与双作用域 Cookie 清理（不吞掉清理与轮换），该退化路径无法保证同源多标签之间的严格互斥；不支持 Cookie Store API 时仍执行同步 `document.cookie` 清理及不可裁剪回读屏障。
+- **生产联调待闭环项**：Backend `5fc9e145` 尚待负责人经云效流水线完成生产滚动上线；真实 Google OAuth 生产登录/注册（含 HTTPS `.previewship.com` 父域 Cookie 投递与双作用域清理、多标签并发与回跳认领）及后端生产事件落库验收，均需在后端生产发布完成后补验。模块 5 认领到期邮件（`enroll`/`recall`）与 `?ref=badge` 继续保持冻结。
+
 ## 2026-12-02 网站巡检三项补修
 
 本地基线为 Backend `c9e1b25`、Console `2976be3`、版本文档 `e597e57`。三仓均在 `dev_2.0.1` 验收。环境使用隔离 PostgreSQL 17.11、Redis、Java 21 和桌面 Chrome；设备宽度通过浏览器视口模拟。构建、浏览器和后端均使用本地合成制品、账号及验证码。

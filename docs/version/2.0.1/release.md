@@ -1,5 +1,17 @@
 # 配置、上线与回滚
 
+## 2026-12-05 游客认领 P0 修复与 OAuth v1.3 上线与回滚
+
+本次交付包含 Console `a8ec022`（`be775e7` → `a8ec022`）与 Backend `5fc9e145`（`54fc232` → `5fc9e145`，含 `bf8a27a`、`5fc9e14`）。零新增 SQL 迁移，沿用既有 V45/V46 表结构与配置，继续冻结模块 5 认领到期邮件（`previewship.claim-notices.enroll=false`、`previewship.claim-notices.recall=false`）与 `?ref=badge`。
+
+1. **前端 Console 已上线**：Console `a8ec022` 已非强推至 `origin/main`，由 Vercel 自动完成 Production 构建部署（GitHub Deployment ID `8307724930`，Vercel Deployment ID `4ZmdaN1yCLkKPeRLGEMLFapU6oTN`，状态 `success`）。线上只读核对结果见[验收记录](verification.md#2026-12-05-游客认领-p0-修复与-oauth-v13-旋转并发治理)。
+2. **后端待负责人发布**：Backend `5fc9e145` 已位于 `origin/master`，由负责人通过云效流水线执行生产滚动更新。前后端过渡期兼容性已隔离：`5fc9e145` 写入新 Cookie `previewship_rotate_acquisition_v2` 并清理旧名 `previewship_rotate_acquisition`（host-only 与 `.previewship.com` 父域），避免后端先发时旧前端因父域残留触发重复轮换；新前端 `a8ec022` 同时清理新旧两套 Cookie 的 host-only 与父域副本。在后端滚动完成前，新公开匿名事件（`guest_claim_cta_clicked`、`content_uploader_experiment_assigned`）、已登录认领客户端事件上下文放行及事务外 `guest_claim_failed` 补记尚未在生产生效，需待后端 `5fc9e145` 上线后完整闭环。
+3. **上线后生产验收项**：待后端 `5fc9e145` 生产滚动就绪后，补验真实 Google OAuth 全链路（HTTPS 下 `.previewship.com` 父域 `previewship_rotate_acquisition_v2` 投递与双作用域清理、同源多标签并发不重复轮换、注册后自动认领同 `acquisition_id` 闭环）、`guest_claim_cta_clicked` / `content_uploader_experiment_assigned` / `guest_claim_failed` 生产落库，以及 `previewship.claim-notices.enroll` 与 `recall` 维持关闭。
+4. **回滚基线**：
+   - Console 回滚基线：提交 `be775e7`（`be775e7734d6c6e945c28b16bb459efd4db35054`）/ Vercel Deployment `d16XxVGECzPFaV9jQkJyAkFbezLe`（GitHub Deployment `8247573386`）。
+   - Backend 回滚基线：提交 `54fc232` 对应上一版生产镜像。
+   - 无数据库回滚。若单独回滚 Console 至 `be775e7`，后端 `5fc9e145` 不会向旧 Cookie 名写入父域残留，但将退回旧认领卡、过期边界修复、点击/分流埋点与 Web Locks 跨标签串行化；若需整体回退至发版前行为，建议同步恢复前后端基线。
+
 ## 2026-12-02 后端清理、迁移等待与停机
 
 本增量只需发布后端，与前端、业务连接池容量及数据库结构无联动。当前为本地自测，发布由负责人安排。

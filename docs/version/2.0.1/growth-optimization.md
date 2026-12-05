@@ -2,6 +2,21 @@
 
 v5 教程实验覆盖 34 个独立页面：4 篇核心教程各有 8 个语言版本，另有 2 篇仅英文教程。英文旧地址 `/guides/upload-html-file-to-website` 永久跳转至 `/guides/upload-html-file`，访问旧地址的用户在目标教程分流并计曝光。历史方案的 35 项把旧入口也计入了覆盖。实验 ID、分流比例和既有曝光记录沿用原定义。
 
+## 2026-12-05 游客认领 P0 修复与 OAuth v1.3 旋转并发治理
+
+目标：提升游客发布后的认领转化清晰度与漏斗可观测性，修复已登录认领与过期状态边界缺口，并治理 OAuth 登录回跳在同源多标签下的获客身份重复轮换问题。对应提交为 Console `a8ec022`（基于 `be775e7`，变更 15 个源码文件与 11 个测试脚本）与 Backend `5fc9e145`（基于 `54fc232`，含 `bf8a27a` 与 `5fc9e14`）。本轮零 SQL 迁移，不调整套餐价格或额度策略，继续冻结模块 5 认领到期邮件（`previewship.claim-notices.enroll=false`、`recall=false`）与 `?ref=badge`。
+
+| 领域 | 核心改动 |
+| --- | --- |
+| 认领卡降噪与双按钮恢复 | 重构 `/try` 与教程内联游客认领结果卡：收敛未认领临时态信息密度，突出 8 语言固定链接锁定与同链接覆盖更新价值（如英文 `Lock this fixed URL for free — update v2 on the same link`、西语 `Fija esta URL gratis: sube nuevas versiones en el mismo enlace`），恢复 Google 一键保存与邮箱注册保存双按钮并保留已有账号登录保存入口；维持移动端多视口不溢出。 |
+| 全链路点击前置与匿名兜底埋点 | 保留 `guest_claim_cta_clicked` 独立事件名（不再归一为通用 `cta_clicked`），在跳转 Google/邮箱认证及手动重试前记录 `auth_method`、`surface`、`phase`、`client_attempt_id` 与 `acquisition_id` 并随认领请求透传；认领失败 `guest_claim_failed` 在会话失效或前置拒绝时降级走 `/public/product-events` 无凭据匿名通道（不附项目/部署外键）。后端将 `guest_claim_cta_clicked` 与 `content_uploader_experiment_assigned` 纳入公开事件白名单，并将 `guest_claim_cta_clicked` 纳入管理端活跃旅程口径。 |
+| 登录态认领 403 与失败补记修复 | 后端 `ClientProductEventContextService` 对已登录用户的游客认领客户端事件允许无主游客项目/部署上下文（仍核验父项目归属并阻断跨账号访问，未验证认领凭据时不写可信项目/部署关联）；`GuestDeploymentService` 改为显式 `TransactionTemplate` 事务边界，业务异常回滚后事务外补记 `guest_claim_failed`（用户不存在的 401 仍由客户端兜底）；`GoogleOAuth2SuccessHandler` 改为 `afterCommit` 后发送 302 跳转，防止回跳认领先于账号/订阅落库。 |
+| 过期边界 `urlStatus=EXPIRED` 收口 | 前端统一 `isDeploymentPreviewExpired` 判定，兼容后台清理任务 10 分钟窗口内 `status='READY' && urlStatus='EXPIRED'` 与终态 `status='EXPIRED'`，停止内容安全轮询并隐藏不可访问链接；确认违规 `HOLD` 及 `FAILED`/`BLOCKED`/`SUPERSEDED` 仍走异常终态，不归入过期态。 |
+| OAuth v1.3 双作用域清理与跨标签串行化 | 后端 OAuth 桥接切换至 `previewship_rotate_acquisition_v2` 并主动清理旧名 `previewship_rotate_acquisition`（host-only 与 `.previewship.com` 父域），兼容后端先发；前端对新旧两套 Cookie 同时执行 host-only 与 `.previewship.com` 双作用域清理，使用 Web Locks API（`previewship_oauth_rotation_lock`）、Cookie Store 回读屏障与 `expectedAcquisitionId` 条件轮换串行化同源多标签消费，防止二次轮换；存在待自动认领草稿时延后旋转至认领结算、草稿清理或登出，旋转锁结算前延迟本标签埋点读取 `acquisitionId`。 |
+| Assignment 分母与配额文案校准 | 教程页内实验完成分流后上报 `content_uploader_experiment_assigned`，补齐分流分母与可视曝光漏斗；认领配额胶囊按 `FREE.max-projects = 1` 校准 8 语言单复数格式（`formatGuestQuotaBadge`）。 |
+
+发布顺序与回滚基线见[上线说明](release.md#2026-12-05-游客认领-p0-修复与-oauth-v13-上线与回滚)，验证摘要与无 Web Locks 能力边界见[验收记录](verification.md#2026-12-05-游客认领-p0-修复与-oauth-v13-旋转并发治理)。
+
 ## 2026-12-01 增长 v5 后端
 
 游客与已登录发布共用静态入口识别。v5 认领完成事件从服务端锁定的部署复制实验维度，七日指标以首次有效可视曝光为起点，按匿名身份和实验臂去重。同项目的发布成功与认领事实均须位于七日窗口内。成熟分母为零时 `readyAndOwned7d.rate` 为 null。
