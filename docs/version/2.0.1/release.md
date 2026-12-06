@@ -1,5 +1,16 @@
 # 配置、上线与回滚
 
+## 2026-12-06 内容审核 P2 上线与回滚
+
+本次为纯后端增量补丁（Backend `5fc9e145` → `c74059c`），补齐可执行脚本中 Bot 模板/变量目的地证据关联与主、备模型分步耗时及共享预算日志。**零新增 SQL/Flyway 迁移、零配置项变更、零 Console/CLI/MCP/扩展改动**；策略版本维持 `2026-10-15-v10`，`ai-timeout-millis=30000`、`max-ai-chars=48000`、`max-candidates=40` 与三轮自动复核策略保持原值。
+
+1. **发布顺序**：仅需发布 Backend。Backend `c74059c` 已非强推至 `origin/master`，由负责人通过既有云效 Flow 生产流水线执行构建、审批与 `ACK prd/previewship` 滚动更新，确认新 Pod `1/1 Ready`、`0` 重启、探针 `200` 且日志无启动/Flyway/连接池报错；无需发布 Console。
+2. **上线后观察（24～48 小时）**：
+   - 在 Pod/SLS 日志中核对 `AI 审核分步完成` 与 `AI 审核未完成` 正常输出 `modelStep=PRIMARY|FALLBACK`、`model`、`elapsedMs`、`remainingBeforeMs`、`remainingMs`，且无文件名、源码、URL、回包正文或密钥泄露；
+   - 关注全站审核通过率、`ANALYSIS_BUDGET_EXCEEDED` 与 `AI_UNSUPPORTED_EVIDENCE` 频次，确认文档/教程示例零误拦、同摘要已确权 `HOLD` 制品在公开渠道创建前直接拦截；
+   - 持续监测 512 MiB 堆上限下的 Pod 内存与审核耗时；不自动批量重审历史 `UNKNOWN` 记录。
+3. **回滚基线**：因策略版本、数据库结构与外部接口契约不变，若出现误拦或性能异常可直接按既有流程回滚 Backend 至上一版生产镜像（提交 `5fc9e145` / `ACK prd/previewship revision 168`，镜像 `prd_2026-12-05-18-23-46`，digest `sha256:c3248d4f30b0a7af433c7db5c69b0647f56c7dcc0b7172db403d17de3aa53140`）。回滚保留既有安全历史、隔离记录与审核结果，严禁清空安全历史或将 `HOLD`/`UNKNOWN` 强改 `PASS`。
+
 ## 2026-12-05 游客认领 P0 修复与 OAuth v1.3 上线与回滚
 
 本次交付包含 Console `a8ec022`（`be775e7` → `a8ec022`）与 Backend `5fc9e145`（`54fc232` → `5fc9e145`，含 `bf8a27a`、`5fc9e14`）。零新增 SQL 迁移，沿用既有 V45/V46 表结构与配置，继续冻结模块 5 认领到期邮件（`previewship.claim-notices.enroll=false`、`previewship.claim-notices.recall=false`）与 `?ref=badge`。
