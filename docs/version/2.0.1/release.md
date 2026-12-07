@@ -1,5 +1,16 @@
 # 配置、上线与回滚
 
+## 2026-12-07 打包脚本审核与 ZIP 文件名兼容上线与回滚
+
+本次为纯后端正向修复补丁（Backend `c74059c` → `c170c02`，7 文件），解除通用提交提取对 `BotFlow` 全包符号表的耦合以消除常规压缩打包 JS 误报 `ANALYSIS_BUDGET_EXCEEDED`，为含 Bot 端点的超大脚本提供单遍词法回退防绕过，补齐所有保留硬性限额及历史关切复核场景的非空结构化 `LimitViolation`，并在共享 ZIP 入口新增中央目录校验与 `UTF-8 → GB18030 → CP437` 受控编码回退。**零新增 SQL/Flyway 迁移、零配置项改动、零 Console/CLI/MCP/扩展改动**；策略版本维持 `2026-10-15-v10`。
+
+1. **发布顺序**：仅需发布 Backend。Backend `c170c02` 已非强推至 `origin/master`，由负责人通过既有云效 Flow 生产流水线执行构建、审批与 `ACK prd/previewship` 滚动更新，确认新 Pod `1/1 Ready`、`0` 重启、探针 `200` 且日志无启动/Flyway/连接池报错；无需发布 Console。
+2. **上线后观察（24～48 小时）**：
+   - 核对线上审核日志与只读业务表，确认常规打包 JS 不再爆发 `ANALYSIS_BUDGET_EXCEEDED`；若偶发真实硬超限，确认告警 `limits` 字段恒非空且无文件名、源码或 URL 泄露；
+   - 观察原非 UTF-8 ZIP 触发的 `ARCHIVE_READ_FAILED`（`MalformedInputException`）下降，同时确认残缺 ZIP、非法路径与重复路径拒绝契约正常；
+   - 关注 512 MiB 堆上限下的 Pod 内存、扫描耗时与 Bot 外传首轮 `HOLD` 召回稳定；不自动批量重跑历史 `UNKNOWN` 记录。
+3. **回滚基线**：策略版本保持 `2026-10-15-v10` 且零数据库迁移，如需回滚可直接经既有流程回退 Backend 至 **`revision 169`**（提交 `c74059c`，镜像 `prd_2026-12-06-23-09-37`，digest `sha256:142e17c20e88e675ef2b4fd49f5c73069692c985a41beb86eff5a4173368be94`）；若需同时避开昨日大包回归可回退至 **`revision 168`**（提交 `5fc9e145`，镜像 `prd_2026-12-05-18-23-46`，digest `sha256:c3248d4f30b0a7af433c7db5c69b0647f56c7dcc0b7172db403d17de3aa53140`）。回滚保留既有安全历史、隔离记录与审核结果，严禁清空安全历史或将 `UNKNOWN`/`HOLD` 强改 `PASS`。
+
 ## 2026-12-06 内容审核 P2 上线与回滚
 
 本次为纯后端增量补丁（Backend `5fc9e145` → `c74059c`），补齐可执行脚本中 Bot 模板/变量目的地证据关联与主、备模型分步耗时及共享预算日志。**零新增 SQL/Flyway 迁移、零配置项变更、零 Console/CLI/MCP/扩展改动**；策略版本维持 `2026-10-15-v10`，`ai-timeout-millis=30000`、`max-ai-chars=48000`、`max-candidates=40` 与三轮自动复核策略保持原值。
