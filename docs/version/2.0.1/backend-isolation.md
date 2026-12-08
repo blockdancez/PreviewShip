@@ -2,6 +2,12 @@
 
 本文承接 [设计](design.md) 与 [实施计划](implementation-plan.md) 的隔离、撤销和安全邮件部分。版本为 2.0.1；后台审核基线已在生产运行，本轮 2026-10-12 补丁未提交、未部署、未执行共享数据库迁移，也未发送真实邮件。
 
+## 2026-12-08 内部账号前置审核
+
+项目 A 的未确权疑似仍写入历史并保留 A 的隔离。账户在数据库中为 `INTERNAL` 时，A 的未确权历史本身不要求项目 B 同步前置审核。B 经正常渠道创建和激活后进入后台审核。A 的整改继续要求同一制品同步 `COMPLETED/PASS`，验证后才解除隔离。
+
+渠道创建和激活均检查目标项目、数据库账号类型及账号历史。已确权历史继续对全部注册账号生效，外部账号最近 7 天未清除的疑似继续走前置审核。激活在既有账号、项目和执行租约校验下复查相同恶意摘要及策略版本，初始待审须有可用快照且没有尝试记录或未决关切。存量历史直接沿用。实测见 [本地验收](verification.md#2026-12-08-选项-a-本地验收)。
+
 ## 管理员手动封禁通知
 
 管理员封禁沿永久 Abuse 状态执行，区别于后台风险的可整改隔离。复用既有 `content_risk_notifications` 和发送执行器，V44 增加来源 `ADMIN_PROJECT_BLOCK / ADMIN_USER_BLOCK / ADMIN_DEPLOYMENT_BLOCK`、公开说明和封禁时间；旧记录仍为 `CONTENT_RISK`，原有外键及删除语义不变，旧审核不回填。账号通知无需项目、部署或 AI 检查，项目通知不要求已有部署。
@@ -18,7 +24,7 @@
 
 - `Project.contentQuarantinedAt` 与 `contentQuarantineDeploymentId` 是一组字段，不替代 `ACTIVE/BLOCKED`、托管归档或访问密码。
 - `ContentIsolationService.applyConfirmedRisk(deploymentId, contentHash, policyVersion)` 加入审核结果事务，重新验证 `COMPLETED HOLD` 和内容/策略，仅给同项目相同内容的已公开或已创建渠道版本标记 `BLOCKED + CONTENT_RISK_HIGH`，保留 `readyAt`。仅当该内容版本仍是 latest 时隔离项目。此方法不调用渠道或文件系统。
-- `requiresPrePublishReview(Project/Long)` 为发布链路提供门槛；近期风险账号后续提交也走前置检查，不能通过删除重建绕过。`clearAfterVerifiedActivation(Project, Deployment, verifiedHash)` 只允许同项目当前 `READY` 且实际 `COMPLETED PASS`、hash 相同的整改版本清除标记；调用方必须持有项目锁，并已完成 current/latest 切换。永久封禁和归档不能被解除。
+- `requiresPrePublishReview(Project/Long)` 为发布链路提供门槛，账号历史判定见 [内部账号前置审核](#2026-12-08-内部账号前置审核)。`clearAfterVerifiedActivation(Project, Deployment, verifiedHash)` 只允许同项目当前 `READY` 且实际 `COMPLETED PASS`、hash 相同的整改版本清除标记；调用方必须持有项目锁，并已完成 current/latest 切换。永久封禁和归档不能被解除。
 - 同一个版本的撤销任务唯一，保存不可变 provider ID 和项目 slug。任务不设级联删除外键：用户删除项目后仍能撤销残余 Vercel 直链。
 - 任务每 15 秒独立调度，每批 4 条，逐条领取 90 秒租约；网络执行不占事务。失败退避到最多 1 小时，持续保留可重试状态，不因重试耗尽宣称下架成功。第 3 次及以后失败输出固定 ERROR（只含部署 ID、次数、固定错误码，无异常链），接入既有错误巡检。`runId` 拒绝旧执行的完成回写；迟到清理只有在项目仍隔离同一 latest 时才能修改 current。
 - `PreviewProvider.deleteDeploymentStrict` 与原尽力清理接口分开。自托管按不可变部署 ID 删除，并在删除前后读取文件属性，只把 `NoSuchFileException` 当作已不存在；权限和其他 I/O 失败必须重试，不能把 `Files.exists=false` 当作成功。Vercel 使用独立 5 秒连接、20 秒读取预算，确认官方 `200 + DELETED + 同一 uid` 或 `404`。其他响应、超时、错误保留任务，错误码不含响应、源码、认证头或密钥。
