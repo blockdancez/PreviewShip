@@ -1,5 +1,15 @@
 # 配置、上线与回滚
 
+## 2026-12-09 `previewship.net` 接入 PSL（阶段 A）上线与回滚
+
+本次为纯前端静态合规发布（Console `a8ec022` → `6069b4a`，5 文件），上线主站 RFC 9116 `/.well-known/security.txt`（配置 `Content-Type: text/plain; charset=utf-8` 与 `Cache-Control: public, max-age=3600`）与免登录 `/terms#abuse` 滥用/安全举报指引，并完成 `fubb-github/list:add-previewship-net@0c182716` 离线预检。**后端、数据库、K8s 与其他端零改动**；上游 `publicsuffix/list` 保持 0 PR。
+
+1. **阶段 A 发布顺序（仅发 Console）**：Console `6069b4a` 非强推至 `origin/main` 触发 Vercel Production 自动构建部署（`FAFJirViXCcrVqHmXb7CKRzLKo4E`）；上线后只读核验 `https://previewship.com/.well-known/security.txt` 返回 `HTTP 200`、`text/plain; charset=utf-8` 及一致实体，并核验 `https://previewship.com/terms#abuse` 免登录可达。
+2. **阶段 B 上游 PR 与 DNS 前置顺序**：须依次完成公开 WHOIS 到期日续至距提交日 `> 2 年`、根域 `@` 代理并实测 `https://previewship.net/.well-known/security.txt` 全 HTTPS `302 → 200 text/plain`、开启 `abuse@`/`security@previewship.net` 邮件转发并实测收信及 30 天回复值守、校正 PR 正文草案并刷新用户数快照后，方可按授权向 `publicsuffix/list` 提交 PR；**取得真实 PR 编号后**再配置并长期保留 `TXT _psl.previewship.net` 并验证上游在线 CI 全绿。
+3. **回滚与维护注意点**：
+   - **阶段 A 回滚**：若前端上线异常，直接在 Vercel 回退至上一生产部署（对应 `Console a8ec022` / Vercel Deployment `4ZmdaN1yCLkKPeRLGEMLFapU6oTN`）或 `git revert 6069b4a`，对后端与数据库零影响；
+   - **长期维护**：`security.txt` 须在 `2027-11-30` 到期前例行续期；PSL 合并后传播与回滚周期不可控，且不承诺解除既有第三方安全拦截。
+
 ## 2026-12-08 大包审核超限修复与内部账号选项 A 上线与回滚
 
 本次为纯后端正向修复补丁（Backend `c170c02` → `7c9fd04`，6 生产源码 + 4 合成测试），收敛 `UPDATE`/`REDIRECT` 词法与词边界以消除大型引擎脚本虚假诱导更新候选，为 `1～40` 个真实分散候选超 `48,000` 字符的大工程增加四档原位切片自适应缩窗（同时保全完整锚点与原位证据校验），补齐完全未闭合超大 HTML 起始标签的 `AI_TAG_CHARS_AT_LEAST` 限额诊断，并按选项 A 豁免数据库中 `AccountType.INTERNAL` 账号的跨项目未确权疑似（`confirmed = false`）连坐，同时在渠道创建与锁内激活两处保留被隔离项目自身、任意 `confirmed = true` 确权记录、同摘要恶意确权及外部账号 7 天未决风控校验。**零新增 SQL/Flyway 迁移、零配置/依赖改动、零 Console/CLI/MCP/扩展改动**；策略版本维持 `2026-10-15-v10`，无需手工修改线上历史审计数据。

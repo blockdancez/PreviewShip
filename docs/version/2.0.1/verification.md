@@ -1,5 +1,14 @@
 # 2.0.1 实现与验证记录
 
+## 2026-12-09 `previewship.net` 接入 PSL（阶段 A）验收
+
+- **范围与基线**：仅前端 `PreviewShip-web`（`a8ec022` → `6069b4a`，5 文件：`public/.well-known/security.txt`、`vercel.json`、`src/components/marketing/legal-page.tsx`、`src/pages/terms.tsx`、`scripts/psl-compliance.test.mjs`）及仓外 PSL Fork `fubb-github/list:add-previewship-net@0c182716`（仅 `public_suffix_list.dat` `+4/-0`）；后端、数据库与 K8s 零改动，上游 `publicsuffix/list` 保持 0 PR。
+- **本地工程门禁与独立复验**：
+  - Node `v22.23.4` 实跑 `npm run lint`、`npx --no-install tsc -b --noEmit`、全量 `npm run test:unit`（**398/398 PASS**，含新增 3 条合规单测）及 `INDEXNOW_ENABLED=false npm run build` 均退出码 `0`；`dist/.well-known/security.txt` 与源文逐字节一致（349 B，SHA-256 `bb3582ac...`，`Expires: 2027-11-30T00:00:00Z`），`dist/terms.html` 命中唯一 `id="abuse"`、免登录举报指引与 `2026-12-09`；
+  - Node `v24.22.3` 聚焦单测 `3/3`、`lint`、`tsc`、`build` 全绿；全量 `396/398` 的 2 项失败与未改动基线 `a8ec022`（`393/395`）逐名一致（`scripts/first-party-analytics.test.mjs:374,420`），按范围外既有基线例外处理，未越界修改无关单测；
+  - 独立测试验证时间边界 10 例全通、Chromium 无登录直达 `/terms#abuse` 定位无页头遮挡，且官方 `psltool fmt -d`（0 diff）、`psltool validate`（`PSL file is valid`）与上游 `check_pr_template.py` 均退出码 `0`。
+- **生产上线实测与外部待验边界**：Console `6069b4a` 已于 2026-12-09 16:06 BJT 完成 Vercel Production 部署（GitHub Deployment ID `8403379506`，Vercel Deployment ID `FAFJirViXCcrVqHmXb7CKRzLKo4E`，状态 `success`）。线上无登录只读实测：`HEAD/GET https://previewship.com/.well-known/security.txt` 返回 `HTTP/2 200`、`Content-Type: text/plain; charset=utf-8`、`Cache-Control: public, max-age=3600`，响应体 SHA-256 为 `bb3582ac...`（与源文逐字节一致）；`GET https://previewship.com/terms` 命中唯一 `id="abuse"`、`Reporting abuse and security issues`、`abuse@previewship.net`、`security@previewship.net` 与 `2026-12-09`。阶段 B 仍待域名公开 WHOIS 注册余期续至 `> 2 年`、根域 `@` 代理与全 HTTPS `302` 跳转、`abuse@`/`security@previewship.net` 邮件转发实收、正式提 PR 前草案措辞校正及取号后 `_psl.previewship.net` TXT 与上游在线 CI 验证。
+
 ## 2026-12-08 选项 A 本地验收
 
 后端 `dev_2.0.1` 以 `origin/master@c170c02` 为基线，公开文档以 `main@617e06e` 为基线。Java 21.0.9、Maven 3.9.11，JVM 堆上限为 512 MiB。审核客户端使用受控传输，发布渠道使用替身。流程从真实 ZIP 解包及 Worker 消息入口经过隔离 H2 事务、快照、发布激活和后台复查。

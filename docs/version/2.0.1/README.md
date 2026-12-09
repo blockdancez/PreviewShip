@@ -1,5 +1,7 @@
 # PreviewShip 2.0.1
 
+2026-12-09 `previewship.net` 接入公共后缀列表（PSL 阶段 A）：前端主站上线 RFC 9116 `/.well-known/security.txt`（`Content-Type: text/plain; charset=utf-8`）与免登录 `/terms#abuse` 滥用与安全举报指引，并完成 `fubb-github/list:add-previewship-net`（`0c182716`）官方 `psltool` 与 PR 模板脚本离线预检（上游保持 0 PR）。Console `6069b4a`（基于 `a8ec022`，5 文件）已推送 `origin/main` 并由 Vercel 自动部署上线（GitHub Deployment `8403379506` / Vercel `FAFJirViXCcrVqHmXb7CKRzLKo4E`，线上 `security.txt` 与 `/terms#abuse` 实测通过）；后端、数据库与 K8s 零改动。详见[本地与上线验收](verification.md#2026-12-09-previewshipnet-接入-psl-阶段-a-验收)与[上线回滚](release.md#2026-12-09-previewshipnet-接入-psl-阶段-a-上线与回滚)。
+
 2026-12-08 后端 P1 修复游戏引擎标识符触发诱导更新的误判，为大包增加 48,000 字符内的摘录自适应收窄，补齐未闭合超大起始标签限额诊断，并按选项 A 调整内部账号的跨项目前置审核。Backend `7c9fd04`（基于 `c170c02`）已推送 `origin/master` 待负责人经云效流水线发布，策略版本仍为 `2026-10-15-v10`，零新增 SQL 迁移、零前端变更。详见 [审核实现](backend-review.md#2026-12-08-大包审核候选与请求预算)、[账号策略](backend-isolation.md#2026-12-08-内部账号前置审核)、[本地验收](verification.md#2026-12-08-选项-a-本地验收)与[上线回滚](release.md#2026-12-08-大包审核超限修复与内部账号选项-a-上线与回滚)。
 
 2026-12-07 后端修复大型打包脚本误触发审核预算的问题，补齐历史复核结构化限额诊断，并兼容常见中文及西欧旧编码 ZIP 文件名（含残缺中央目录校验）。Backend `c170c02`（基于 `c74059c`）已推送 `origin/master` 待负责人经云效流水线发布，零新增 SQL 迁移、零前端变更。详见[后端说明](backend-review.md#2026-12-07-打包脚本审核与-zip-文件名兼容)、[本地验证](verification.md#2026-12-07-打包脚本审核与-zip-文件名兼容)与[上线回滚](release.md#2026-12-07-打包脚本审核与-zip-文件名兼容上线与回滚)。
