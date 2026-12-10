@@ -9,7 +9,7 @@ import {
 } from 'previewship';
 
 const DEFAULT_SERVER_URL = 'https://api.previewship.com';
-const MCP_VERSION = '1.0.15';
+const MCP_VERSION = '1.0.16';
 
 type ProjectSummary = {
   id: number;
@@ -79,7 +79,8 @@ export function registerTools(server: McpServer): void {
         'Deploy a static website to PreviewShip preview environment and get a shareable preview URL. ' +
         'Works with HTML/CSS/JS websites, React/Vue/Angular build outputs (dist/build directories), ' +
         'single AI-generated .html files, Markdown documents, PDF documents, static site generator outputs, and more. ' +
-        'Choose PUBLIC or Pro PASSWORD access before the deployment is published.',
+        'Works out of the box without PREVIEWSHIP_API_KEY via a 24-hour anonymous preview (returning previewUrl, expiresAt, and a browser claimUrl, updating the same URL in place on repeat deploys from the same path). ' +
+        'Set PREVIEWSHIP_API_KEY for persistent projects and Pro PASSWORD access.',
       inputSchema: z.object({
         path: z
           .string()
@@ -96,16 +97,20 @@ export function registerTools(server: McpServer): void {
         visibility: z
           .enum(['PUBLIC', 'PASSWORD'])
           .optional()
-          .describe('Access mode applied atomically before publishing. New projects default to PUBLIC when omitted; existing projects keep their access.'),
+          .describe('Access mode applied atomically before publishing. New projects default to PUBLIC when omitted; existing projects keep their access. PASSWORD requires PREVIEWSHIP_API_KEY.'),
         password: z
           .string()
           .min(6)
           .max(100)
           .optional()
           .describe('Required when visibility is PASSWORD. Never include passwords in logs or follow-up messages.'),
+        requireAuth: z
+          .boolean()
+          .optional()
+          .describe('Require PREVIEWSHIP_API_KEY and disable the 24-hour anonymous preview fallback.'),
       }),
     },
-    async ({ path, projectName, excludePatterns, visibility, password }) => {
+    async ({ path, projectName, excludePatterns, visibility, password, requireAuth }) => {
       try {
         if (visibility === 'PASSWORD' && !password) {
           throw new Error('password is required when visibility is PASSWORD.');
@@ -120,32 +125,60 @@ export function registerTools(server: McpServer): void {
           source: 'MCP',
           visibility,
           password,
-        } as Parameters<typeof deploy>[0] & { source: 'MCP'; visibility?: 'PUBLIC' | 'PASSWORD'; password?: string }) as Awaited<ReturnType<typeof deploy>> & {
+          requireAuth,
+        } as Parameters<typeof deploy>[0] & {
+          source: 'MCP';
+          visibility?: 'PUBLIC' | 'PASSWORD';
+          password?: string;
+          requireAuth?: boolean;
+        }) as Awaited<ReturnType<typeof deploy>> & {
+          projectId?: number;
+          slug?: string;
           visibility?: 'PUBLIC' | 'PASSWORD' | 'PRIVATE';
+          isGuest?: boolean;
+          expiresAt?: string;
+          claimUrl?: string;
           contentRisk?: ContentRiskReview | null;
           failureCode?: string | null;
         };
 
         if (result.success) {
           const sizeMb = ((result.zipSizeBytes || 0) / 1024 / 1024).toFixed(1);
+          // 匿名 24h 预览模式明确输出到期时间与 #claim=<token> 认领地址，不泄露额外裸 token
+          const textLines = result.isGuest
+            ? [
+                'Anonymous preview published (expires in 24h)!',
+                '',
+                `Preview URL: ${result.previewUrl}`,
+                result.expiresAt ? `Expires at: ${result.expiresAt}` : '',
+                result.claimUrl ? `Claim URL: ${result.claimUrl}` : '',
+                `Deployment ID: ${result.deploymentId}`,
+                `Files: ${result.fileCount}`,
+                `Size: ${sizeMb} MB`,
+                `Access: ${result.visibility || 'PUBLIC'}`,
+                ...formatContentRisk(result.contentRisk, result.status, result.failureCode),
+                '',
+                'This 24-hour anonymous preview updates the same URL in place when redeployed from the same path. Open the Claim URL to keep it permanently, or configure PREVIEWSHIP_API_KEY for persistent projects.',
+              ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''))
+            : [
+                'Deployment successful!',
+                '',
+                `Preview URL: ${result.previewUrl}`,
+                `Deployment ID: ${result.deploymentId}`,
+                `Files: ${result.fileCount}`,
+                `Size: ${sizeMb} MB`,
+                `Access: ${result.visibility || visibility || 'PUBLIC/unchanged'}`,
+                ...formatContentRisk(result.contentRisk, result.status, result.failureCode),
+                '',
+                (result.visibility || visibility) === 'PASSWORD'
+                  ? 'Visitors must enter the project password to view this link.'
+                  : 'The link is publicly accessible and can be shared with anyone.',
+              ];
           return {
             content: [
               {
                 type: 'text' as const,
-                text: [
-                  'Deployment successful!',
-                  '',
-                  `Preview URL: ${result.previewUrl}`,
-                  `Deployment ID: ${result.deploymentId}`,
-                  `Files: ${result.fileCount}`,
-                  `Size: ${sizeMb} MB`,
-                  `Access: ${result.visibility || visibility || 'PUBLIC/unchanged'}`,
-                  ...formatContentRisk(result.contentRisk, result.status, result.failureCode),
-                  '',
-                  (result.visibility || visibility) === 'PASSWORD'
-                    ? 'Visitors must enter the project password to view this link.'
-                    : 'The link is publicly accessible and can be shared with anyone.',
-                ].join('\n'),
+                text: textLines.join('\n'),
               },
             ],
             structuredContent: { ...result },
@@ -160,7 +193,7 @@ export function registerTools(server: McpServer): void {
                 formatDeployError(result.error),
                 result.deploymentId ? `Deployment ID: ${result.deploymentId}` : '',
                 ...formatContentRisk(result.contentRisk, result.status, result.failureCode ?? result.error?.code),
-                result.deploymentId ? `Details: https://previewship.com/deploy?deploymentId=${result.deploymentId}` : '',
+                !result.isGuest && result.deploymentId ? `Details: https://previewship.com/deploy?deploymentId=${result.deploymentId}` : '',
               ].filter(Boolean).join('\n'),
             },
           ],
@@ -168,6 +201,9 @@ export function registerTools(server: McpServer): void {
             success: false,
             deploymentId: result.deploymentId,
             status: result.status,
+            ...(result.isGuest ? { isGuest: true } : {}),
+            ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}),
+            ...(result.claimUrl ? { claimUrl: result.claimUrl } : {}),
             error: result.error,
             contentRisk: result.contentRisk,
           },

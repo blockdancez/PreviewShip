@@ -139,6 +139,7 @@ async function cmdDeploy(args: string[]): Promise<number> {
   const extraExcludes = getAllArgValues(args, '--exclude');
   const publicAccess = args.includes('--public');
   const password = getArgValue(args, '--password');
+  const requireAuth = args.includes('--require-auth');
 
   try {
     if (publicAccess && args.includes('--password')) {
@@ -157,6 +158,7 @@ async function cmdDeploy(args: string[]): Promise<number> {
       excludePatterns: extraExcludes.length > 0 ? extraExcludes : undefined,
       visibility: publicAccess ? 'PUBLIC' : password ? 'PASSWORD' : undefined,
       password,
+      requireAuth,
     });
 
     if (json) {
@@ -164,10 +166,24 @@ async function cmdDeploy(args: string[]): Promise<number> {
     } else if (result.success) {
       const sizeMb = ((result.zipSizeBytes || 0) / 1024 / 1024).toFixed(1);
       console.log(c.green('✓') + ` Packed ${result.fileCount} files (${sizeMb} MB)`);
-      console.log(c.green('✓') + ' Deployment successful!');
-      console.log('');
-      console.log(c.bold('Preview URL: ') + c.cyan(result.previewUrl!));
-      console.log(c.bold('Access: ') + (result.visibility || (password ? 'PASSWORD' : publicAccess ? 'PUBLIC' : 'unchanged/default')));
+      if (result.isGuest) {
+        console.log(c.green('✓') + ' Anonymous preview published (expires in 24h)!');
+        console.log('');
+        console.log(c.bold('Preview URL: ') + c.cyan(result.previewUrl!));
+        if (result.expiresAt) {
+          console.log(c.bold('Expires at:  ') + result.expiresAt);
+        }
+        if (result.claimUrl) {
+          console.log(c.bold('Claim URL:   ') + c.cyan(result.claimUrl));
+          console.log(c.dim('Open Claim URL in your browser to keep this preview permanently and customize its slug.'));
+        }
+        console.log(c.bold('Access:      ') + (result.visibility || 'PUBLIC'));
+      } else {
+        console.log(c.green('✓') + ' Deployment successful!');
+        console.log('');
+        console.log(c.bold('Preview URL: ') + c.cyan(result.previewUrl!));
+        console.log(c.bold('Access: ') + (result.visibility || (password ? 'PASSWORD' : publicAccess ? 'PUBLIC' : 'unchanged/default')));
+      }
       for (const line of formatContentRisk(result.contentRisk, result.status, result.error?.code)) console.log(line);
 
       // 尝试复制到剪贴板
@@ -183,7 +199,9 @@ async function cmdDeploy(args: string[]): Promise<number> {
       console.error(c.red('✗') + ` Deployment failed: ${result.error?.message}`);
       if (result.error?.code) console.error(`Code: ${result.error.code}`);
       for (const line of formatContentRisk(result.contentRisk, result.status, result.error?.code)) console.error(line);
-      if (result.deploymentId) console.error(`Details: https://previewship.com/deploy?deploymentId=${result.deploymentId}`);
+      if (!result.isGuest && result.deploymentId) {
+        console.error(`Details: https://previewship.com/deploy?deploymentId=${result.deploymentId}`);
+      }
       if (result.error?.code && ['DAILY_QUOTA_EXCEEDED', 'MONTHLY_QUOTA_EXCEEDED', 'MONTHLY_UPLOAD_EXCEEDED', 'MAX_PROJECTS_EXCEEDED'].includes(result.error.code)) {
         console.error(c.yellow('  Upgrade to Pro: https://previewship.com/billing'));
       }
@@ -198,6 +216,9 @@ async function cmdDeploy(args: string[]): Promise<number> {
     } else {
       const msg = err instanceof Error ? err.message : 'An unknown error occurred';
       console.error(c.red('✗') + ' ' + msg);
+    }
+    if (err instanceof ApiError && err.code === 'NO_API_KEY') {
+      return EXIT_CONFIG_ERROR;
     }
     return isNetworkError(err) ? EXIT_NETWORK_ERROR : EXIT_BUSINESS_ERROR;
   }
@@ -422,7 +443,7 @@ async function cmdDeployments(args: string[]): Promise<number> {
 function cmdWhoami(): number {
   const apiKey = getApiKey();
   if (!apiKey) {
-    console.log('Not logged in. Run "previewship login" to set your API Key.');
+    console.log('Not logged in. You can run "previewship deploy" right away for a 24h anonymous preview, or run "previewship login" to set your API Key.');
     return EXIT_SUCCESS;
   }
   const { serverUrl } = loadConfig();
@@ -464,7 +485,8 @@ ${c.bold('Deploy options:')}
   -n, --name <name>  Project name (default: directory name)
   --exclude <glob>   Additional exclude patterns (repeatable)
   --public           Publish as public; clears an existing project password
-  --password <pass>  Apply Pro password access before publishing (6-100 chars)
+  --password <pass>  Apply Pro password access before publishing (6-100 chars; requires API Key)
+  --require-auth     Require API Key and disable 24h anonymous preview fallback (for strict CI)
   --json             Output as JSON
   --no-clipboard     Don't copy URL to clipboard
 
@@ -490,12 +512,16 @@ ${c.bold('Environment variables:')}
   PREVIEWSHIP_SERVER_URL  Server URL (overrides config file)
 
 ${c.bold('Get started:')}
+  # Instant 24h preview without an API Key (re-running from the same folder updates the same URL):
+  previewship deploy ./dist
+  previewship deploy ./report.html
+  previewship deploy ./README.md
+  previewship deploy ./document.pdf
+
+  # Or sign in for persistent projects, custom slugs, and password protection:
   1. Get an API Key at ${c.cyan('https://previewship.com')}
   2. previewship login
   3. previewship deploy ./dist
-     or previewship deploy ./report.html
-     or previewship deploy ./README.md
-     or previewship deploy ./document.pdf
 
 ${c.bold('Documentation:')} ${c.cyan('https://previewship.com/docs')}
 `.trim();
@@ -689,6 +715,9 @@ function printCommandError(err: unknown, json: boolean): number {
   } else {
     console.error(c.red('✗') + ' ' + (err instanceof Error ? err.message : 'Unknown error'));
   }
+  if (err instanceof ApiError && err.code === 'NO_API_KEY') {
+    return EXIT_CONFIG_ERROR;
+  }
   return isNetworkError(err) ? EXIT_NETWORK_ERROR : EXIT_BUSINESS_ERROR;
 }
 
@@ -726,7 +755,7 @@ async function main() {
       console.log(HELP_TEXT);
       process.exit(EXIT_SUCCESS);
     }
-    console.log('1.0.13');
+    console.log('1.0.14');
     process.exit(EXIT_SUCCESS);
   }
 

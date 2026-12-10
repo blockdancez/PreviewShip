@@ -6,7 +6,7 @@ PreviewShip CLI publishes browser-ready frontend artifacts and documents to shar
 
 It is built for frontend review workflows, AI-generated HTML previews, Claude/Cursor/Codex agent handoffs, client approval links, QA links, and static build sharing without Git or CI/CD setup.
 
-Need to try before configuring an API key? Use the browser flow at <https://previewship.com/try> to create a 24-hour temporary frontend build, HTML, Markdown, or PDF preview link, then sign up to claim the same fixed project URL. The CLI remains the repeatable path once you have an API key.
+Need to try before configuring an API key? Run `npx previewship deploy ./dist` directly (no signup or API key needed) to get a 24-hour temporary preview URL plus a browser claim link (`https://previewship.com/try#claim=...`). Re-running deploy from the same directory updates the same preview URL in place. Configure an API key whenever you want persistent projects, custom slugs, or password-protected previews.
 
 For Codex and Claude Code users, PreviewShip also ships installable skills that turn coding conversations into high-fidelity share pages and deploy them with this CLI:
 
@@ -27,6 +27,13 @@ npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex -
 ## Quick Start
 
 ```bash
+# Zero-config 24h anonymous preview (no API key required)
+npx previewship deploy ./dist
+npx previewship deploy ./report.html
+npx previewship deploy ./README.md
+npx previewship deploy ./report.pdf
+
+# Or configure an API Key for persistent projects, custom slugs, and password protection
 # 1. Get an API Key at https://previewship.com
 # 2. Set your API Key
 npx previewship login
@@ -35,9 +42,6 @@ npx previewship login
 npx previewship deploy ./dist
 npx previewship deploy ./build
 npx previewship deploy ./out
-npx previewship deploy ./report.html
-npx previewship deploy ./README.md
-npx previewship deploy ./report.pdf
 ```
 
 Important: deploy static build output, not a raw source-code folder. For React, Vue, Vite, Next static export, Astro, Svelte, or similar framework projects, run the build command first and deploy `dist`, `build`, `out`, `public`, or the generated static folder that contains `index.html` and assets.
@@ -109,8 +113,11 @@ previewship deploy -n my-project     # Set project name
 previewship deploy ./dist --public   # Publish as public
 previewship deploy ./dist --password "review-pass" # Apply Pro password access before publish
 previewship deploy --json            # JSON output (for scripting/agents)
+previewship deploy --require-auth    # Require API Key (exit code 2 if missing; for strict CI)
 previewship deploy --exclude "*.map" # Extra exclude patterns
 ```
+
+When no API key is configured (and neither `--require-auth` nor `--password` is passed), `previewship deploy` publishes a 24-hour anonymous preview and prints a `Claim URL` (`https://previewship.com/try#claim=...`). Anonymous session credentials are stored locally in `~/.previewship/guest-sessions.json` (`0600` permissions) so repeated deploys from the same path overwrite the same preview URL in place.
 
 If you pass a directory, it should already be deployable static output. Do not point the CLI at an unbuilt React/Vue/Next source folder unless that folder itself contains the final `index.html` and browser assets.
 
@@ -215,7 +222,7 @@ Show current configuration.
 
 | Variable | Description |
 |----------|-------------|
-| `PREVIEWSHIP_API_KEY` | API Key (overrides config file) |
+| `PREVIEWSHIP_API_KEY` | Optional API Key (overrides config file; omit for 24h anonymous deploy) |
 | `PREVIEWSHIP_SERVER_URL` | Server URL (overrides config file) |
 | `CI` | Auto-enables JSON output |
 | `NO_COLOR` | Disables colored output |

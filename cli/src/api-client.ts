@@ -1,5 +1,6 @@
 import type {
   CreateDeploymentResponse,
+  CreateGuestDeploymentResponse,
   DeploymentDetail,
   DeploymentListResponse,
   ProjectAccessResponse,
@@ -17,19 +18,19 @@ import { ApiError } from './types.js';
 const REQUEST_TIMEOUT_MS = 10_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-const PKG_VERSION = '1.0.13';
+const PKG_VERSION = '1.0.14';
 
 /**
  * PreviewShip HTTP 客户端
- * 封装后端 /v1/* 插件 API 调用
+ * 封装后端 /v1/* 认证插件 API 与 /public/guest/* 匿名游客 API 调用
  */
 export class ApiClient {
   constructor(
     private readonly serverUrl: string,
-    private readonly apiKey: string,
+    private readonly apiKey?: string,
   ) {}
 
-  /** POST /v1/deployments — 上传 zip 创建部署 */
+  /** POST /v1/deployments — 上传 zip 创建认证部署 */
   async createDeployment(
     projectName: string,
     zipBuffer: Buffer,
@@ -52,6 +53,49 @@ export class ApiClient {
     }, UPLOAD_TIMEOUT_MS);
 
     return this.handleResponse<CreateDeploymentResponse>(resp);
+  }
+
+  /** POST /public/guest/deployments — 免 API Key 24h 匿名部署（可选携带 claimToken 原位覆写） */
+  async createGuestDeployment(
+    projectName: string,
+    zipBuffer: Buffer,
+    clientType: 'cli' | 'mcp' = 'cli',
+    claimToken?: string,
+  ): Promise<CreateGuestDeploymentResponse> {
+    const url = `${this.serverUrl}/public/guest/deployments`;
+
+    const formData = new FormData();
+    formData.set('projectName', projectName);
+    formData.set('clientType', clientType);
+    if (claimToken) {
+      formData.set('claimToken', claimToken);
+    }
+    formData.set('zip', new Blob([zipBuffer]), 'workspace.zip');
+
+    const resp = await this.fetchWithTimeout(url, {
+      method: 'POST',
+      headers: this.publicHeaders(),
+      body: formData,
+    }, UPLOAD_TIMEOUT_MS);
+
+    return this.handleResponse<CreateGuestDeploymentResponse>(resp);
+  }
+
+  /**
+   * POST /public/guest/deployments/lookup — 通过 JSON 请求体传递认领凭据查询匿名部署状态，
+   * 避免将敏感凭据放入 URL query string 进入访问日志或 Referer。
+   */
+  async lookupGuestDeployment(token: string): Promise<DeploymentDetail> {
+    const url = `${this.serverUrl}/public/guest/deployments/lookup`;
+    const resp = await this.fetchWithTimeout(url, {
+      method: 'POST',
+      headers: {
+        ...this.publicHeaders(),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ token }),
+    });
+    return this.handleResponse<DeploymentDetail>(resp);
   }
 
   /** GET /v1/deployments/{id} — 查询部署状态 */
@@ -171,8 +215,18 @@ export class ApiClient {
   }
 
   private authHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      'User-Agent': `previewship-cli/${PKG_VERSION}`,
+    };
+    if (this.apiKey) {
+      headers['X-API-Key'] = this.apiKey;
+    }
+    return headers;
+  }
+
+  /** 公开接口请求头（不携带 X-API-Key） */
+  private publicHeaders(): Record<string, string> {
     return {
-      'X-API-Key': this.apiKey,
       'User-Agent': `previewship-cli/${PKG_VERSION}`,
     };
   }
@@ -214,10 +268,25 @@ export class ApiClient {
     }
 
     const text = await resp.text();
+    const retryAfterHeader = resp.headers.get('retry-after');
+    const retryAfterSeconds = retryAfterHeader && /^\d+$/.test(retryAfterHeader.trim())
+      ? Number(retryAfterHeader.trim())
+      : undefined;
     try {
       const body = JSON.parse(text);
       if (body?.error && typeof body.error === 'object' && body.error.code) {
-        throw new ApiError(resp.status, body.error.code, body.error.message, body.error.details);
+        const details = body.error.details && typeof body.error.details === 'object'
+          ? { ...(body.error.details as Record<string, unknown>) }
+          : undefined;
+        // 429 响应若未在 details 中携带 retryAfterSeconds，则从 Retry-After 响应头补全
+        if (resp.status === 429 && retryAfterSeconds !== undefined) {
+          const merged = details ?? {};
+          if (merged.retryAfterSeconds === undefined) {
+            merged.retryAfterSeconds = retryAfterSeconds;
+          }
+          throw new ApiError(resp.status, body.error.code, body.error.message, merged);
+        }
+        throw new ApiError(resp.status, body.error.code, body.error.message, details);
       }
       throw new ApiError(resp.status, 'UNKNOWN', body.message || body.error || `Request failed: HTTP ${resp.status}`);
     } catch (e) {

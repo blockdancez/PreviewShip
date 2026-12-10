@@ -4,7 +4,7 @@
 
 PreviewShip MCP gives Claude Code, Cursor, Windsurf, Codex-compatible workflows, and any MCP-compatible client a native way to publish browser-ready frontend artifacts. Agents can deploy a React/Vue/Vite/Next static build, upload HTML, publish Markdown or PDF, share AI-generated HTML, or return a QA/client review link without asking the user to open a hosting dashboard.
 
-For a no-signup browser trial, use <https://previewship.com/try> to publish a 24-hour temporary frontend build, HTML, Markdown, or PDF preview first. MCP is the authenticated agent workflow once you have a PreviewShip API key.
+No API key yet? `deploy_preview` works out of the box without `PREVIEWSHIP_API_KEY` — it publishes a 24-hour anonymous preview, updates the same URL in place on repeat deploys from the same path, and returns a browser `claimUrl` (`https://previewship.com/try#claim=...`) so the user can claim and keep the project. Configure `PREVIEWSHIP_API_KEY` for persistent projects, project management tools, and Pro password protection.
 
 ## What This MCP Server Does
 
@@ -33,9 +33,11 @@ Use these links when listing PreviewShip MCP in MCP directories, agent tool dire
 
 ## Setup
 
+`PREVIEWSHIP_API_KEY` is **optional** for `deploy_preview` (omitting it publishes 24-hour anonymous previews with a browser claim URL). Add `PREVIEWSHIP_API_KEY` when you want persistent projects, password-protected previews, or project management tools.
+
 ### Claude Code
 
-Add to `~/.claude/settings.json`:
+Add to `~/.claude/settings.json` (omit `env` to start with zero-config 24h previews):
 
 ```json
 {
@@ -103,8 +105,9 @@ Deploy a static website build output, single HTML, Markdown, or PDF document to 
 - `path` (optional) — Directory, single `.html` file, Markdown file, or PDF document to deploy. Defaults to current working directory.
 - `projectName` (optional) — Display project name. Defaults to directory name. PreviewShip automatically creates a deployment-safe hosting slug.
 - `excludePatterns` (optional) — Additional glob patterns to exclude.
-- `visibility` (optional) — `PUBLIC` or `PASSWORD`, applied before the deployment becomes available. New projects default to public; existing projects keep their current access when omitted.
+- `visibility` (optional) — `PUBLIC` or `PASSWORD`, applied before the deployment becomes available. New projects default to public; existing projects keep their current access when omitted. `PASSWORD` requires `PREVIEWSHIP_API_KEY`.
 - `password` (optional) — Required with `visibility: "PASSWORD"`; 6–100 characters. Do not repeat the password in follow-up output.
+- `requireAuth` (optional) — Require `PREVIEWSHIP_API_KEY` and disable 24-hour anonymous preview fallback.
 
 **Important:** when `path` is a directory, it should be a static build artifact such as `dist`, `build`, `out`, `public`, or another folder containing `index.html` and browser assets. Ask the agent to run the framework build first. Do not deploy a raw source-code zip/folder with `package.json`, `src/`, and `node_modules` unless it is already static output.
 
@@ -202,7 +205,7 @@ Use this metadata when submitting to Glama, Smithery, mcp.so, or other MCP direc
 - **Short description:** MCP server for deploying React/Vue/Vite/Next build output, HTML, Markdown, and AI-generated static pages from coding agents to fixed PreviewShip preview URLs.
 - **Tools:** `deploy_preview`, `check_deployment`, `show_usage`, `list_projects`, `get_project`, `delete_project`, `redeploy_project_latest`, `get_project_access`, `set_project_access`, `list_project_versions`, `rollback_project_version`, `list_deployments`
 - **Best keywords:** MCP static hosting, publish HTML online, host HTML file online, HTML file hosting, upload HTML file to website, HTML to page, Netlify Drop alternative, Netlify Drop alternative for HTML file, React build deploy, Vue build deploy, Vite deploy, Next static export deploy, HTML to link, Markdown to website, AI-generated HTML preview, Claude HTML preview, Claude artifact URL, ChatGPT HTML website, Codex website preview, Cursor MCP deploy, hostmyclaudehtml, password protected preview, rollback static preview, fixed preview URL.
-- **Required env:** `PREVIEWSHIP_API_KEY`
+- **Optional env:** `PREVIEWSHIP_API_KEY` (omit for 24h anonymous `deploy_preview`; set for persistent projects and management tools)
 
 ## FAQ
 

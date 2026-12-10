@@ -1,5 +1,34 @@
 # 配置、上线与回滚
 
+## 2026-12-10 全链路流量与转化增长（2.0.1）生产发布与回滚
+
+本次为全链路流量与转化增长（Backend + Console + CLI `1.0.14` + MCP `1.0.16`）生产发布，涵盖后端数据库迁移与商业化/访问统计接口、Console 首屏直发与主包拆包改版，以及公开根仓 CLI/MCP 免 API Key 24h 匿名秒发升级。
+
+1. **后端生产发布与配置切换（已完成）**：
+   - **代码与镜像**：后端提交 SHA `4dd9ab2893762a9e4f3d5dc34485609ece731845`（73 文件），生产版本标签 `prd_2026-12-10-10-17-06`（deployment `revision 173`）；Flyway 迁移 `V47` 执行成功（耗时 `124ms`）；
+   - **预览网关**：当前保持 `revision 16`（标签 `prd_nginx_2026-07-28-10-04-54`），后端已内置在缺少 `X-Original-URI` 请求头时基于 `Sec-Fetch-Dest / Accept` 的过渡兼容逻辑；
+   - **生产配置开关切换**：
+     - `PREVIEWSHIP_CLAIM_NOTICES_ENROLL=true`
+     - `PREVIEWSHIP_CLAIM_NOTICES_RECALL=true`
+     - `STRIPE_SINGLE_PASS_AMOUNT_CENTS=390`
+     - `STRIPE_REGIONAL_PROMO_COUNTRIES=BR,PT,TW,MX,CO,CL,PE,CR,AR,IN`
+   - **上线只读探针**：`POST https://api.previewship.com/public/guest/deployments/lookup` 已确认返回 `404 PROJECT_NOT_FOUND`（非 `403`），路由与鉴权豁免生效。
+2. **前端 Console 生产发布与线上只读核验（已完成）**：
+   - **代码与部署**：Console 由基线 `6069b4a89436edbe1c2c13d7a35dfa4f972f8ce2` 非强推更新至 `5dde1794db2643239e80bc0f6b8f9d18504dd865`（106 文件），触发 Vercel Production 自动构建部署并达成 `success`（GitHub Deployment ID `8429187804`，Vercel Deployment ID `JAp48DQa5VfTMRPFQLZAarz3MAEF`）；
+   - **线上只读探针实测**：
+     - `GET https://previewship.com/.well-known/security.txt`：`HTTP 200`，`content-type: text/plain; charset=utf-8`，`cache-control: public, max-age=3600`（349 B，保持 RFC 9116 合规）；
+     - `GET https://previewship.com/terms`：`HTTP 200`，命中唯一 `id="abuse"` 与 `abuse@previewship.net`；
+     - `GET https://previewship.com/pricing` 与 `GET https://previewship.com/zh-cn/pricing`：均 `HTTP 200`，命中 `$3.90` 单项目通行证文案，且零 `rolling 1-month guarantee` / `rolling 12-month guarantee`；
+     - `GET https://previewship.com/`：`HTTP 200`，线上主包切换为 `/assets/main-Bj145U3m.js`（raw `424.63 KB`，在线 gzip 传输 `135.67 KB` / `132.49 KiB`，较旧版 `203.94 KB gz` 压降约 `33.5%`），命中按语种/路由拆包 chunk（含 `public-content-client`、`public-page-copy-client`、`inline-guest-uploader-slot`、`pricing`、`use-deploy`），页面包含首屏上传器槽位 `data-inline-guest-uploader="homepage_hero_uploader"`（`min-h-[332px]`）与 `-a claude-code`；
+     - `GET https://previewship.com/try`：`HTTP 200`，加载最新主包 `/assets/main-Bj145U3m.js` 与样式 `/assets/main-Bq6FUdSp.css`，关联分片 `use-deploy-DZwef1y5.js` 命中 `POST /public/guest/deployments/lookup`、`guest-deploy-CmzJQLDY.js` 命中 `hashchange`、`expired_preview` 与示例模板。
+3. **公开根仓 `cli@1.0.14` 与 `mcp@1.0.16` 变更摘要与发包顺序**：
+   - **变更摘要**：`cli@1.0.14`（12 文件）与 `mcp@1.0.16`（7 文件）支持免 API Key 24 小时匿名秒发、同目录覆写同一固定 URL、`0600` 本地凭据缓存、`/try#claim=<token>` fragment 认领提示，并统一将游客状态查询/轮询切换至 `POST /public/guest/deployments/lookup`（JSON 请求体传 `token`，零 URL query 凭据拼接）；同时明确 `--require-auth` / `--password` 需认证账号的边界提示；
+   - **发布顺序**：严格按包依赖顺序先发布 `previewship@1.0.14`（`cli/`），待 npm 注册表可见后再发布 `previewship-mcp@1.0.16`（`mcp/`），并核验 `npm view previewship version` 与 `npm view previewship-mcp version`。
+4. **回滚基线与注意点**：
+   - **Backend 回滚基线**：`revision 171`（镜像标签 `prd_2026-12-08-13-37-38`）；Flyway `V47` 保持向前兼容，不删除已迁移列或审计/账本数据；如需紧急停用认领邮件可单独将 `PREVIEWSHIP_CLAIM_NOTICES_ENROLL` / `PREVIEWSHIP_CLAIM_NOTICES_RECALL` 切回 `false`；
+   - **Console 回滚基线**：提交 `6069b4a89436edbe1c2c13d7a35dfa4f972f8ce2`（Vercel Deployment `FAFJirViXCcrVqHmXb7CKRzLKo4E`），可直接在 Vercel 回退部署或执行 `git revert 5dde1794db2643239e80bc0f6b8f9d18504dd865`；
+   - **CLI / MCP 回滚边界**：npm 已发布版本不可覆盖，如发现异常以补丁版本向前修复。
+
 ## 2026-12-09 `previewship.net` 接入 PSL（阶段 A）上线与回滚
 
 本次为纯前端静态合规发布（Console `a8ec022` → `6069b4a`，5 文件），上线主站 RFC 9116 `/.well-known/security.txt`（配置 `Content-Type: text/plain; charset=utf-8` 与 `Cache-Control: public, max-age=3600`）与免登录 `/terms#abuse` 滥用/安全举报指引，并完成 `fubb-github/list:add-previewship-net@0c182716` 离线预检。**后端、数据库、K8s 与其他端零改动**；上游 `publicsuffix/list` 保持 0 PR。

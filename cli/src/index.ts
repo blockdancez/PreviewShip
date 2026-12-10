@@ -3,6 +3,7 @@
  */
 export {
   deploy,
+  buildClaimUrl,
   getStatus,
   getUsage,
   listDeployments,
@@ -15,7 +16,15 @@ export {
   listProjectVersions,
   rollbackProjectVersion,
 } from './deployer.js';
-export { loadConfig, saveConfig, getApiKey, getServerUrl, getConfigPath } from './config.js';
+export { loadConfig, saveConfig, getApiKey, getServerUrl, getConfigDir, getConfigPath } from './config.js';
+export {
+  getGuestSessionsPath,
+  normalizeDeployPath,
+  computeGuestSessionKey,
+  getActiveGuestSession,
+  saveGuestSession,
+  deleteGuestSession,
+} from './guest-sessions.js';
 export { packDirectory, DEFAULT_EXCLUDE_PATTERNS } from './zipper.js';
 export { ApiClient } from './api-client.js';
 export { ApiError } from './types.js';
@@ -40,5 +49,7 @@ export type {
   UsageResponse,
   QuotaInfo,
   CreateDeploymentResponse,
+  CreateGuestDeploymentResponse,
+  GuestSessionRecord,
   CliConfig,
 } from './types.js';

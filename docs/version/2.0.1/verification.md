@@ -1,5 +1,29 @@
 # 2.0.1 实现与验证记录
 
+## 2026-12-09 全链路流量与转化增长（前端与 CLI/MCP 本地验证）
+
+- **范围与基线**：
+  - Console 前端：基于 `main@6069b4a`，共 **106 个文件**（75 个跟踪修改、31 个新增），最新候选 SHA-256 `a3d95ced6f9118f218d27486f1ced5ece7ab3d67d34fa14a7d97f94177103db3`（含第 1 轮多视口 UI 视觉整改 5 项闭环；原初版候选为 `4f34429e24caf2c9f9fc01aaaa79dc7e3067d3052dc40562fa8e8746ebdab610`）；
+  - CLI `1.0.14`：基于根仓 `main@4a8acc3`，共 **12 个文件**（10 个跟踪修改、2 个新增），候选 SHA-256 `c45e6a5a505c64450ddef317dd084eb9ef82b606e5587bd00d1c6cf6f62a1644`（`cli/dist/cli.js` SHA-256 `cfc67099637a239ba23762178bc5bf7ff376194b33556a568efad170ddf989e0`、`cli/dist/index.js` SHA-256 `c0b0087c48d2ba6bf20886b079e1cbe9a8376fe3e8cc72dc6feba49b5e10ca93`）；
+  - MCP `1.0.16`：基于根仓 `main@4a8acc3`，共 **7 个文件**（6 个跟踪修改、1 个新增），候选 SHA-256 `68843288b91848b0107b968954680a2ce6f211880040ec4fefeb06e5643d52e2`（`mcp/dist/index.js` SHA-256 `512a1d84b2b41487451bc5511bd2adb3afffb53515bb37497213b938fd67170f`）；
+  - CLI + MCP 合并候选：19 个文件，SHA-256 `b522300260a6d45204b28c62a928aa20475061c42a47f5fd45101a430fbbef4c`。以上均位于本地工作区，未提交、未推送、未部署或发包。
+- **本地工程门禁（Node `v22.23.4`）**：
+  - Console：`npx tsc -b --noEmit`（0 错）、`npm run lint`（0 错 0 警）、`npm run test:unit`（**412/412 通过**，含 5 项 UI 整改回归单测）、`INDEXNOW_ENABLED=false npm run build`（Vite 3.17s，主入口保持 `134.63 KB gz`）、`node scripts/validate-public-seo.mjs`（0 错，覆盖 15 个必需路由、160 个已验证多语言路由、35 个多语言聚合页、11 项短描述修复与 14 项长度约束）、`git diff --check`（0 错）。
+  - CLI `1.0.14`：`npm test`（**5/5 通过**）、`npm pack --dry-run` 生成 `previewship-1.0.14.tgz`（91.4 kB / 29 files）。
+  - MCP `1.0.16`：`npm test`（**3/3 通过**）、`npm pack --dry-run` 生成 `previewship-mcp-1.0.16.tgz`（403.9 kB / 5 files）。
+  - 安全核验：游客状态查询与轮询已统一切换为 `POST /public/guest/deployments/lookup` 并在 JSON 请求体 `token` 字段传递认领凭据，检索 `console/dist/assets/use-deploy-DZwef1y5.js`、`cli/dist/cli.js`、`cli/dist/index.js`、`mcp/dist/index.js` 均确认零 URL query 凭据拼接；`/try#claim=<token>` 在冷开与同页 `hashchange` 跳转时均第一时间调用 `history.replaceState` 清空浏览器 hash 并触发 `POST lookup`。
+- **性能拆包、多视口与浏览器实测（Chromium 无头实测）**：
+  - 公网 JS 体积对比（磁盘精确 gzip，基线 `main@6069b4a`）：入口主包 `main-*.js` 由 `650.83 KB raw / 203.94 KB gz` 降至 `424.54 KB raw / 134.64 KB gz`（gzip `-34.0%`）；按语种拆包后 `/zh-tw/guides/html-to-page` 首屏 JS 由基线 `~506 KB gz` 降至 `321.6 KB gz`（`-36.4%`），`/guides/share-claude-html-artifacts` 降至 `268.9 KB gz`（`-46.9%`），新增 8 语 `/pricing` 首屏 JS 为 `212.8 KB gz`，首页 `/`（新增 Hero 可交互内联发布器）由基线 `~333 KB gz` 降至 `267.6 KB gz`（`-19.6%`），`/try` 为 `280.1 KB gz`；公共 CSS 为 `23.9 KB gz`。
+  - 多语言与多视口：`en` / `zh-tw` / `es` / `fr` 首页在 `320 / 360 / 390 / 768 / 1440px` 共 **20 组**实测 0 横向溢出、0 JS 报错、0 React `#418` 水合错误；代表性 `outline` 链接均具备 `1px` 可见边框且点击高度 `36px–48px`；`/try` 首屏 CLS 实测 Mobile `390×844` 为 `0.00719`、Desktop `1440×900` 为 `0.00108`（均 `< 0.02`）；`/pricing` 与 `/zh-cn/pricing` 在 `390/1440px` 零溢出且正确展示 `$3.90` 单项目通行证、无晦涩续费表述；`/projects` 在 `1440×900` 下 5 列 `table-fixed` 宽度 `1166/1166`、最右操作按钮 `right=1399 <= 1440` 零裁切。
+  - UI 第 1 轮视觉整改定向实测（无头 Chromium + 生产构建 SSG）：
+    - 公共顶栏断点调整（`PublicShell` `lg:flex` + `<lg` 可展开 8 项菜单）：`/pricing`、`/guides/upload-html-file`、`/docs/cli`、`/docs` 在 `768×900` 与 `1024×900` × `en / zh-TW / es / fr` 共 **32 组**全部 `scrollWidth === innerWidth`（`768/768`、`1024/1024`），顶栏 0 溢出，`768px` 展开菜单 8 项入口完整可达；
+    - `/billing` 首屏方案卡重组（CTA 上移至价格/项目选择器下方、权益清单上方，`xl:items-start` 去留白，去 Free 重复徽章与 `. ·` 连写）：`1366×768` 与 `1440×900` × `en / zh-TW / es / fr` 全部 0 横向溢出，4 张卡片价格、40% 区域优惠徽章与全部购买 CTA 底边均落于首屏内（`1366×768` 最大底边 `588px <= 740px`、`1440×900` 最大底边 `588px <= 740px`），`$3.90` 卡底部空白缩至 `21px`；
+    - `/dashboard` 右侧快捷操作窄栏改为 `xl:grid-cols-1` 横向行式布局并移除 `pr-4`：`1440×900` × `en / zh-TW / es / fr` 全部 0 溢出、3 项文案均为单行 `clientHeight = 19px`（无异常断词）；
+    - `/try` 失败红框文案严格去重实测仅渲染 1 段兜底文案；`/try#claim` 冷开与同页 `hashchange` 跳转均实测 `location.hash` 清零并发送 `POST /public/guest/deployments/lookup`（仅 JSON 请求体 `token` 字段、无 query string）刷新认领横幅。
+- **本机跨端联调实测与未验证边界**：
+  - 对接本机回环后端与预览网关已实机验证：`/try` 示例模板匿名发布 → `POST /public/guest/deployments/lookup` 轮询 → `#claim` 自动清 hash 渲染认领横幅；`/try?ref=expired_preview` 横幅渲染与归因写入；未登录 `/projects?from=unavailable_preview&slug=...` 重定向登录且锁存首跳路径为 `/expired-preview`；经真实预览网关访问产生 `PV=2 / UV=1 / 社交展开=1` 并在控制台展示；自定义 Slug 改名保留词返回 `400 SLUG_RESERVED`、合法改名返回 `200` 且旧 slug 返回 `404` / 新 slug 返回 `200`；`/deploy?project=` 自动选中已有项目；`/billing` 单项目通行证 UI 及 `POST /console/billing/project-pass/checkout` 鉴权与业务校验（空项目返回 `410 ARTIFACT_NOT_RETAINED`）、在线项目 `redeploy-latest` 返回 `409 PROJECT_URL_NOT_EXPIRED`。
+  - **未验证边界**：本机隔离环境不含真实 Stripe 托管结账页与钱包扣款回调、生产域名 OAuth 登录与 Turnstile 人机风控，均待测试/预发环境验收；游客审核失败人工重试接口（`retry-content-check`）沿用后端既有 query 参数签名，待后端兼容请求体后再统一演进。
+
 ## 2026-12-09 `previewship.net` 接入 PSL（阶段 A）验收
 
 - **范围与基线**：仅前端 `PreviewShip-web`（`a8ec022` → `6069b4a`，5 文件：`public/.well-known/security.txt`、`vercel.json`、`src/components/marketing/legal-page.tsx`、`src/pages/terms.tsx`、`scripts/psl-compliance.test.mjs`）及仓外 PSL Fork `fubb-github/list:add-previewship-net@0c182716`（仅 `public_suffix_list.dat` `+4/-0`）；后端、数据库与 K8s 零改动，上游 `publicsuffix/list` 保持 0 PR。

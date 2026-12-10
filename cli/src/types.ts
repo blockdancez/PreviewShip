@@ -12,18 +12,33 @@ export interface CreateDeploymentResponse {
   visibility?: ProjectVisibility;
 }
 
-// GET /v1/deployments/{id} 响应
+// POST /public/guest/deployments 响应
+export interface CreateGuestDeploymentResponse {
+  projectId: number;
+  projectName: string;
+  slug?: string;
+  deploymentId: number;
+  status: string;
+  claimToken: string;
+  claimUrl?: string;
+  previewUrl: string;
+  expiresAt: string;
+  isGuest?: boolean;
+}
+
+// GET /v1/deployments/{id} 与 POST /public/guest/deployments/lookup 响应
 export interface DeploymentDetail {
   deploymentId: number;
   projectId?: number;
   projectName: string;
+  slug?: string;
   deploymentSource?: string;
   status: DeploymentStatus;
   urlStatus?: 'READY' | 'BLOCKED' | 'EXPIRED' | 'UNAVAILABLE';
   contentRestricted?: boolean;
   previewUrl: string | null;
   previewExpiresAt?: string | null;
-  errorMessage: string | null;
+  errorMessage?: string | null;
   failureCode?: string | null;
   contentRisk?: ContentRiskReview | null;
   contentCheckRetryAvailable?: boolean;
@@ -209,25 +224,45 @@ export interface DeployOptions {
   visibility?: Extract<ProjectVisibility, 'PUBLIC' | 'PASSWORD'>;
   /** PASSWORD 发布所需密码，长度 6～100 */
   password?: string;
+  /** 强制要求配置 API Key，禁用无 Key 时的 24h 匿名发布降级（适用于严格 CI） */
+  requireAuth?: boolean;
 }
 
 /** 部署结果 */
 export interface DeployResult {
   success: boolean;
   deploymentId?: number;
+  projectId?: number;
   projectName?: string;
+  slug?: string;
   previewUrl?: string;
   status?: DeploymentStatus;
   urlStatus?: 'READY' | 'BLOCKED' | 'EXPIRED' | 'UNAVAILABLE';
   fileCount?: number;
   zipSizeBytes?: number;
   visibility?: ProjectVisibility;
+  /** 是否为免登录 24h 匿名预览 */
+  isGuest?: boolean;
+  /** 匿名预览到期时间（ISO-8601） */
+  expiresAt?: string;
+  /** 浏览器一键认领链接（使用 #claim=<token> fragment，避免 Referer 与日志泄露） */
+  claimUrl?: string;
   contentRisk?: ContentRiskReview | null;
   error?: {
     code: string;
     message: string;
     details?: Record<string, unknown>;
   };
+}
+
+/** 本地持久化的匿名会话记录（仅存 0600 权限文件） */
+export interface GuestSessionRecord {
+  projectId: number;
+  projectName: string;
+  previewUrl: string;
+  claimToken: string;
+  expiresAt: string;
+  serverUrl: string;
 }
 
 /** CLI 配置 */

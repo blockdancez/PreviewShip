@@ -1,7 +1,7 @@
 {
   "name": "previewship-mcp",
   "mcpName": "io.github.blockdancez/previewship",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "description": "MCP server for deploying browser-ready HTML files and static build output to shareable PreviewShip review URLs.",
   "keywords": [
     "mcp",
@@ -67,7 +67,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.0",
     "archiver": "^7.0.0",
-    "previewship": "^1.0.13",
+    "previewship": "^1.0.14",
     "zod": "^3.25.0"
   },
   "devDependencies": {
