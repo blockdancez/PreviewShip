@@ -1,5 +1,20 @@
 # 配置、上线与回滚
 
+## 2026-12-10 Console 性能瘦身增量补丁（AC-16）生产发布与回滚
+
+本次为纯前端 Console 增量性能补丁（零 Backend、数据库、K8s、CLI、MCP 或 Nginx 变更），通过交互按需唤醒轻量上传壳、按路由/语种精细分片、`me-session` 离线重连状态同步及无前缀路由语言保持修复，在不破坏 `v5` 34 路由实验边界与 PSL 合规资产的前提下，将公网首屏 JS 体积全面压降至 `≥ 35%` 目标线以下。
+
+1. **代码基线与部署记录（已完成）**：
+   - **代码与指纹**：Console 由 `5dde1794db2643239e80bc0f6b8f9d18504dd865` 非强推更新至 `94a42a3e661734df0fa55c650617fe6af3855983`（共 **63 文件**：43 处修改 + 20 个新增；推送前 63 文件全集 SHA-256 为 `95b82b4635a9ad2c6aeb19527fd902317d6012ed9684f32bfae37f1f3894cd5e`）；
+   - **Vercel Production 部署**：自动构建部署状态 **`success`**，GitHub Deployment ID **`8435010395`**，Vercel Deployment ID **`7oBsH1BSv9WdFe94n84CTsGf9RYX`**。
+2. **线上只读探针实测（全部基于 `https://previewship.com`，零写操作）**：
+   - **首页 HTML 与主入口体积**：`GET https://previewship.com/` 返回 `HTTP 200`，引用主入口切换为 `/assets/main-C4FanCwz.js`（raw `217,666 B`，在线 `Accept-Encoding: gzip` 传输 **`69,495 B`** / `69.50 kB`，较 `6069b4a` 旧基线 `203,437 B` 压降 **`-65.84%`**；离线同口径 `gzip 6` 为 `68,947–68,954 B`，降 **`-66.11%`**）；
+   - **PSL 合规资产**：`GET https://previewship.com/.well-known/security.txt` 返回 `HTTP 200`、`content-type: text/plain; charset=utf-8`、`349 B`（`Expires: 2027-11-30T00:00:00Z` 与 `/terms#abuse` 完好）；`GET https://previewship.com/terms` 返回 `HTTP 200` 且唯一命中 `id="abuse"`（`count=1`）；
+   - **公开定价页**：`GET https://previewship.com/pricing` 返回 `HTTP 200`，命中 `$3.90` 单项目通行证且零 `rolling 1-month guarantee` / `rolling 12-month guarantee`；
+   - **真实 Chromium 线上只读交互与日语导航**：冷缓存打开 `/` `0` `pageerror`、`0` React `#418`、`0` JS 报错，静置期零预拉重型上传器；点击切 HTML Tab 并键入 `'<h1>ReadOnlyCheck</h1>'` 后按需加载 `inline-guest-uploader` / `query-provider` 等分片，替换后焦点仍保留于 `TEXTAREA` 且草稿完整无损（未触发任何发布提交）。冷缓存新上下文经语言选择器切换 `日本語` 进入 `/ja` 再点顶栏登录进入 `/login`，全链路保持 `html.lang="ja"`、`localStorage['i18n-lang']="ja"`、选择器 `JA`、表单呈现 `サインイン` 且零 `Sign In` 残留、`0` `pageerror`、`0` React `#418`。
+3. **回滚基线**：
+   - **Console 回滚基线**：提交 `5dde1794db2643239e80bc0f6b8f9d18504dd865` / Vercel Deployment **`JAp48DQa5VfTMRPFQLZAarz3MAEF`**（GitHub Deployment `8429187804`），可在 Vercel 一键回退或执行 `git revert 94a42a3e661734df0fa55c650617fe6af3855983`，无需触碰后端、数据库或 CLI/MCP。
+
 ## 2026-12-10 全链路流量与转化增长（2.0.1）生产发布与回滚
 
 本次为全链路流量与转化增长（Backend + Console + CLI `1.0.14` + MCP `1.0.16`）生产发布，涵盖后端数据库迁移与商业化/访问统计接口、Console 首屏直发与主包拆包改版，以及公开根仓 CLI/MCP 免 API Key 24h 匿名秒发升级。

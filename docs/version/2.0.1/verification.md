@@ -1,5 +1,27 @@
 # 2.0.1 实现与验证记录
 
+## 2026-12-10 Console 性能瘦身增量补丁（AC-16）本地复核与生产只读验收
+
+- **范围、基线与交付提交**：
+  - 纯前端 Console 增量（零 Backend、数据库、K8s、CLI、MCP 改动，`v5` 34 路由实验定义文件零变更）：基于 `main@5dde1794db2643239e80bc0f6b8f9d18504dd865`，共 **63 个文件**（43 个跟踪修改、20 个新增），推送前全集 SHA-256 为 `95b82b4635a9ad2c6aeb19527fd902317d6012ed9684f32bfae37f1f3894cd5e`；
+  - 交付提交 `94a42a3e661734df0fa55c650617fe6af3855983` 已非强推至 `origin/main`，触发 Vercel Production 部署达成 **`success`**（GitHub Deployment ID **`8435010395`**，Vercel Deployment ID **`7oBsH1BSv9WdFe94n84CTsGf9RYX`**）；回滚基线为 `5dde1794db2643239e80bc0f6b8f9d18504dd865` / `JAp48DQa5VfTMRPFQLZAarz3MAEF`。
+- **本地门禁与三方复核汇总（相对 `6069b4a` 基线，Node `v22.23.4`）**：
+  - **工程与 SEO 门禁**：`npx tsc -b --noEmit`（0 错）、`npm run lint`（0 错 0 警）、`npm run test:unit`（**426/426 通过**，含无前缀路由语言保持、会话重连与增长回归单测）、`INDEXNOW_ENABLED=false npm run build`（主包 `main-C4FanCwz.js`）、`node scripts/validate-public-seo.mjs`（0 错，15 required + 160 PROVEN + 35 hubs）、`git diff --check`（0 错）；
+  - **关键体积降幅（143 次冷开配对，含 CDP 主协议与无 CDP 补充对照）**：
+    - 同步主入口 `main`：`203,437 B` → `68,947–68,954 B`（`gzip 6`，降 **`-66.11%`**）；
+    - 首屏 `load` 边界：目标页 **`55/55` 全部达标**，最低降幅 **`-38.12%`**（`-38.116468%`，低于 `35%` 样本为 `0`）；
+    - `DCL+3.5s` 完整窗口：降幅 **`-52.56% ~ -73.45%`**（均大幅优于 `≥ 35%` 目标线）；
+  - **关键交互与回归闭环**：全 8 语 `/login`（`8/8`）与 `/register`（`8/8`）、日语/繁中控制台 4 路由语言保持、跨标签退出后 `62s` 离线重连自动重查 `/me` 切回登录态，以及慢网壳替换真实键盘 `22/22` 零丢字/零失焦全部通过。
+  - **体验观察项与未验边界**：硬门禁页首页 `/`（Desktop `0.00086` / Mobile `0.00264`）与 `/try`（Desktop `0.00108` / Mobile `0.00719`）CLS 均远低于 `0.02`；移动英文上传指南 `390×844` 观察窗 CLS `0.12324` 与真实异步预览构建完成态单列为后续观察/未验边界。
+- **生产线上 5 项只读实测探针（2026-12-10 · `https://previewship.com` · 零写操作）**：
+  1. **首页 HTML 与主包压缩体积**：`GET https://previewship.com/` 返回 `HTTP 200`，命中 `/assets/main-C4FanCwz.js`（raw `217,666 B`，在线 `Accept-Encoding: gzip` 传输 **`69,495 B`** / `69.50 kB`，较 `203,437 B` 压降 **`-65.84%`**）；
+  2. **`security.txt` 合规**：`GET https://previewship.com/.well-known/security.txt` 返回 `HTTP 200`、`content-type: text/plain; charset=utf-8`、`cache-control: public, max-age=3600`、`349 B`（`Expires: 2027-11-30T00:00:00Z` 与 `/terms#abuse` 一致）；
+  3. **`/terms#abuse` 锚点**：`GET https://previewship.com/terms` 返回 `HTTP 200`，唯一命中 `id="abuse"`（`count=1`）及 `abuse@previewship.net`；
+  4. **`/pricing` 商业文案**：`GET https://previewship.com/pricing` 返回 `HTTP 200`，包含 `$3.90` 且 `rolling 1-month guarantee` / `rolling 12-month guarantee` 均为 `0`；
+  5. **Playwright 真实 Chromium 只读交互与日语导航**：
+     - 冷缓存打开 `/`：`main-C4FanCwz.js` `200`、`0` `pageerror`、`0` React `#418`、`0` JS 报错（仅预期匿名 `GET /me -> 401` 浏览器网络记录），静置 2.5s 零预拉重型上传器；点击 HTML Tab 并真实键盘键入 `'<h1>ReadOnlyCheck</h1>'` 后按需加载 `query-provider`、`publish-validation`、`guest-artifact-input`、`inline-guest-uploader`（均 `200`），替换后焦点仍位于 `TEXTAREA` 且草稿完整保留（未点击发布、零写入请求）；
+     - 冷缓存新上下文打开 `/` → 语言选择器选 `日本語` 跳转 `/ja`（`html.lang="ja"`、`localStorage['i18n-lang']="ja"`、选择器 `JA`）→ 点击顶栏登录跳转 `/login`：保持 `html.lang="ja"`、`localStorage['i18n-lang']="ja"`、选择器 `JA`、提交按钮渲染 `サインイン` 且零 `Sign In` 残留、`0` `pageerror`、`0` React `#418`、`0` JS 报错。
+
 ## 2026-12-09 全链路流量与转化增长（前端与 CLI/MCP 本地验证）
 
 - **范围与基线**：
