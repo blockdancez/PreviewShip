@@ -1,5 +1,42 @@
 # 2.0.1 实现与验证记录
 
+## 2026-12-11 过期预览回流分流与 ZIP 路径冲突预检（Backend / Console / CLI & MCP / MCP Registry 已上线验证）
+
+- **范围、基线与交付提交**：
+  - Backend 后端由 `origin/master@4dd9ab2893762a9e4f3d5dc34485609ece731845` 更新至 **`origin/master@3857dd252ccfadae88066d0369a45f8d4fd31edf`**（7 文件，指纹 `5c09f581`），`ACK prd/previewship` 已滚动至 **`revision 174`**（镜像标签 `prd_2026-12-11-15-06-49`，`1/1 Running`、`0` 重启，启动日志 `0` ERROR/WARN）；运行制品只读字节码核验命中 `validateArchivePaths`、`DeployService` 同步预检、`GlobalExceptionHandler` `DeploymentArtifactException` `400` 映射及新版 8 语种「仅原发布者可恢复」`expired.html` 文案；公网 `GET https://api.previewship.com/health` 返回 `HTTP 200` `UP`，在线游客子域 `X-Robots-Tag: noindex, nofollow, noarchive` 正常；
+  - 预览网关 `ACK prd/previewship-nginx` 实测维持 **`revision 16`**（镜像标签 `prd_nginx_2026-07-28-10-04-54`，`1/1 Running`、`0` 重启；升版流水线尚在队列或待云效页内确认），后端 `PreviewTrafficService` 已启用 `Sec-Fetch-Dest / Accept` 过渡兼容，线上预览与统计正常，后续网关完成升版后即可自动启用 `X-Original-URI` 透传；
+  - Console 前端由 `origin/main@e5d9b7194be07d642e1ba0bf6cad06b03f534c94` 非强推更新至 **`36950478a1846056af6f5bcd6bf185025feab630`**（远端 `ls-remote origin refs/heads/main` 核验一致），共 **19 文件**（16 个跟踪修改：`src/lib/marketing-analytics.ts`、`src/lib/zip-preflight.js`、`src/pages/login.tsx`、`src/pages/register.tsx`、`src/pages/projects.tsx`、`src/pages/deploy.tsx`、8 份 `src/i18n/locales/*/deploy.json`、`scripts/first-party-analytics.test.mjs`、`scripts/zip-preflight.test.mjs`；3 个新增：`src/lib/unavailable-preview-return.js`、`src/lib/unavailable-preview-auth-notice.ts`、`scripts/unavailable-preview-funnel.test.mjs`），推送前 `LC_ALL=C` 全集 SHA-256 为 `0d0ee048719801f873116ca64ae80340dc6d1a7f21e0319ee6568d622db22d8a`；
+  - 受保护文件零改动验证：`content-uploader-experiment.js`（34 个 `v5` 路由）、`purchase-intent.js`、`guest-deploy.tsx`、`public/.well-known/security.txt`、`terms.tsx` 均 `git diff` 为空；
+  - **Vercel Production 自动部署**：状态 **`success`**，GitHub Deployment ID **`8463992098`**，Vercel Deployment ID **`8pShoQbN23wSsPqU8CE38fHoZVxX`**。
+- **全量自动化工程与 SEO 门禁（Node `v22.23.4`）**：
+  - `npx tsc -b --noEmit`：退出码 `0`（0 错）；
+  - `npm run lint`：退出码 `0`（0 错 0 警）；
+  - `npm run test:unit`：**462/462 通过**（0 失败、0 跳过，用时 `30.60s`；含 `first-party-analytics.test.mjs` 共享来源归因脱敏与存量存储自净用例、`zip-preflight.test.mjs` 新增 6 组正反序/显式目录/大小写折叠/兄弟同前缀防误杀夹具，以及 `unavailable-preview-funnel.test.mjs` 过期页回流零 `slug` 全链路与分包隔离断言）；
+  - `INDEXNOW_ENABLED=false npm run build`：构建通过（Vite `3.11s`），`node scripts/validate-public-seo.mjs` 退出码 `0`（15 required + 160 PROVEN + 35 hubs + 11 Bing + 14 bounded），`git diff --check` 退出码 `0`；
+  - **主包与合规资产核验**：`dist/assets/main-Cv3K0OB2.js` raw `222,028 B` / `gzip 6` **`70,358 B`**（较 `6069b4a` `203,437 B` 压降 **`-65.42%`**，远高于 `≥ 35%` 门槛；零新增第三方依赖）；`dist/.well-known/security.txt` 为 `349 B` 且 `/terms#abuse` 完好。
+- **Playwright 生产构建（`dist`）真实 Chromium 实机验证（全部使用合成数据与回环预览服务）**：
+  1. **`AC-02` 登录/注册前置澄清与本地化试发分流**：覆盖 `/login` 无 `slug` 与带 `slug` 回跳、`/register` Step 1 展示及提交后进入 Step 2 自动收起、普通 `/login` 与 `plan=PRO_MONTHLY` 及 `claim=1` 互斥零渲染；切日语 `ja` 后点击前置澄清胶囊直达 `/ja/try?ref=expired_preview` 且保持 `html.lang="ja"`；从本机真实过期预览页（`http://<synth-slug>.previewship.net:<port>/`、`*.localhost` 与 `127.0.0.1` 路径变体）起步经 `/projects?from=unavailable_preview&slug=...` → `/login` 点击 `try_without_login` 并进入 `/try?ref=expired_preview` 触发后续事件，拦截全部 `POST /public/product-events`（`204`）核验顶层 `referrer`、`properties.referrer`、`properties.first_referrer`、`properties.last_referrer` 及整份载荷与 `localStorage` 均 **`0` 次出现合成 `slug`**，同时保留 `https://preview.previewship.net` 非识别性归因与 `first_landing_path: '/expired-preview'`、`ref: 'expired_preview'`；
+  2. **`AC-03`（方案 A）`/projects` 未匹配诚实横幅与 `/deploy?starter=` 示例闭环**：合成 `0` 项目 `CUSTOMER` 从本机真实过期预览页起步进入 `/projects?from=unavailable_preview&slug=<synth-slug>` 命中暖琥珀未匹配横幅（不渲染他人 `slug`、零 `/billing` 付费按钮、描边次按钮实测 `1px` 非透明边框）；点主按钮进纯净 `/deploy` 并上报 `deploy_own_project`（`204`）；点次按钮进 `/deploy?starter=ai_report` 并上报 `try_example_template`（`204`），自动预填 `ai_report` HTML 与默认项目名并展示 3 枚示例芯片，切换 `product_spec_md` 上报 `example_template_selected { surface: 'console_deploy', template_id: 'product_spec_md' }`，全部事件 4 个 `referrer` 字段均收敛为 `https://preview.previewship.net` 且全载荷 `0` 命中合成 `slug`；存量预置含旧版 `slug` 的 `localStorage` 再次发送时自动原地自净且事件与存储均 `0` 命中；真作者带本人合法 `slug` 恢复跳转仍准确命中本人项目并展示 `$3.90` 通行证按钮且事件与存储均 `0` 命中 `own-slug`；`AccountType.INTERNAL` 命中本人项目零付费按钮；
+  3. **`AC-04` 冲突 ZIP 预检阻断与兄弟同前缀放行**：在 `/try` 与 `/deploy` 分别选入合成正序、反序及显式目录冲突 ZIP，均产生 **`0` 次上传 `POST` 请求**、红框 `role="alert"` 渲染 1 组去重清晰冲突文案与修复建议、上报 `deploy_validation_failed { error_code: 'INVALID_ARCHIVE_PATH' }`；换选含 `assets/images/hero` + `assets/images/hero-banner.png` + `assets/images/hero.png` + `__MACOSX/._hero` 的合法 ZIP 后红框即清并成功发布 `201 → READY`；
+  4. **多视口 × 多语言与首页冷开性能**：`320 / 390 / 768 / 1366 / 1440px` × `en / zh-TW / ja / fr / es` × 4 路由共 **100 组**全部 `scrollWidth <= innerWidth`（`0` 横向溢出）、`0` `pageerror`、`0` React `#418`，前置提示条高度实测桌面最大 **`92px`**（`<= 96px`）、手机 `390px` 最大 **`120px`**（`<= 124px`）；首页 `/` 冷开 CLS 复测 Desktop **`0.00086`** / Mobile **`0.00264`**（均 `< 0.02`），同步主包 `main-Cv3K0OB2.js` `gzip 6` 为 **`70,358 B`**（较 `6069b4a` `203,437 B` 压降 **`-65.42%`**，远高于 `≥ 35%` 门槛）。
+- **生产线上 5 项只读实测探针（2026-12-11 · `https://previewship.com` · `curl` + 无头 Playwright Chromium · 零写操作）**：
+  1. **首页 HTML 与主包压缩体积**：`GET https://previewship.com/` 返回 `HTTP 200`，主入口切换为 `/assets/main-Cv3K0OB2.js`（raw `222,028 B`，在线 `Accept-Encoding: gzip` 传输 **`70,877 B`**，较 `6069b4a` `203,437 B` 压降 **`-65.16%`**；离线同口径 `gzip 6` 为 `70,353 B` / `-65.42%`）；
+  2. **`security.txt` 合规**：`GET https://previewship.com/.well-known/security.txt` 返回 `HTTP 200`、`content-type: text/plain; charset=utf-8`、`cache-control: public, max-age=3600`、`349 B`（SHA-256 `bb3582ac...`，`Expires: 2027-11-30T00:00:00Z` 完好）；
+  3. **`/terms#abuse` 锚点**：`GET https://previewship.com/terms` 返回 `HTTP 200`，唯一命中 `id="abuse"`（`count=1`），含 `abuse@previewship.net` 与 `security@previewship.net`；
+  4. **无头 Playwright `AC-02` 登录澄清条 + 日语本地化试发跳转**：访问 `https://previewship.com/login?returnTo=%2Fprojects%3Ffrom%3Dunavailable_preview`（`HTTP 200`），`[data-unavailable-preview-auth-notice="true"]` 渲染可见；通过页面语言选择器切至 `日本語` 后，`html.lang="ja"`、`localStorage['i18n-lang']="ja"`，澄清条渲染日语文案与 `/ja/try?ref=expired_preview` 胶囊；点击胶囊直达 `https://previewship.com/ja/try?ref=expired_preview`，保持 `html.lang="ja"`，全链路 **`0` `pageerror`**、**`0` React `#418`**；
+  5. **零 `.previewship.net` Cookie**：无头 Playwright 上下文 `context.cookies()` 实测仅含 `api.previewship.com` 会话 Cookie，**`0` 条 `domain` 命中 `.previewship.net`**。
+- **CLI `1.0.14`、MCP `1.0.16` 正式发包与官方 MCP Registry 同步实测（Node `v22.23.4`）**：
+  - `cli/`（`previewship@1.0.14`）：`npm run build && npm test` 全绿（单测 **5/5 通过**），`npm view previewship version` 返回 **`1.0.14`**，`GET https://registry.npmjs.org/previewship/1.0.14` 返回 `HTTP 200`（`version: "1.0.14"`，发布时间 `2026-12-11T07:09:11.766Z`）；
+  - `mcp/`（`previewship-mcp@1.0.16`）：`npm run build && npm test` 全绿（单测 **3/3 通过**），`npm view previewship-mcp version` 返回 **`1.0.16`**，`GET https://registry.npmjs.org/previewship-mcp/1.0.16` 返回 `HTTP 200`（`version: "1.0.16"`、`"mcpName": "io.github.blockdancez/previewship"`，发布时间 `2026-12-11T07:09:53.182Z`）；
+  - **官方 MCP Registry OIDC 同步**：工作流 `publish-mcp-registry.yml` Run ID **`48734728679`** 完成并达成 **`success`**；只读查询 `GET https://registry.modelcontextprotocol.io/v0/servers?search=previewship` 命中 `io.github.blockdancez/previewship` `version: "1.0.16"`（`isLatest: true`、`status: "active"`、`publishedAt: "2026-12-11T07:14:59.124601Z"`），环境变量 `PREVIEWSHIP_API_KEY` 更新为可选（`mcp/server.json` 声明 `isRequired: false`，注册表响应省略必填标记，等价 `isRequired === false`）；
+  - `git status --short cli mcp` 确认 **0 脏文件**。
+- **待跟进观察项**：`ACK prd/previewship-nginx` 当前维持 `revision 16`（镜像标签 `prd_nginx_2026-07-28-10-04-54`，`1/1 Running`）过渡态，待网关镜像升版后补做 `X-Original-URI` 防双计线上只读探针。
+
+## 2026-12-11 Console 游客过期草稿解锁与水合首击保真补丁（`e5d9b71`）验证归档
+
+- **范围与基线**：纯前端热修 `94a42a3e` → `e5d9b7194be07d642e1ba0bf6cad06b03f534c94`（25 文件，含新增 `scripts/guest-expired-draft-recovery.test.mjs` 与 `src/lib/pre-hydration-uploader-intent.ts`），已在生产 Vercel 自动构建部署上线。
+- **回归覆盖**：覆盖 `/try` 与共享上传器 `410/404` 过期草稿自动解除进度锁、`#claim` `5xx`/断网可恢复、缺 `savedAt` 旧草稿及 `429` 防复活、跨标签迟到 `201` 保护与水合前首击 `Paste HTML` 保真；本地 Node `v22.23.4` 基线全量单测 `447/447` 通过，线上主包 `main-2inWxvnq.js` 在线 gzip `69,811 B`（离线 `gzip 6` `69,283 B`），较 `6069b4a` 维持 **`-65.68%`** 压降。
+
 ## 2026-12-10 Console 性能瘦身增量补丁（AC-16）本地复核与生产只读验收
 
 - **范围、基线与交付提交**：

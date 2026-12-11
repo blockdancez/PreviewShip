@@ -1,5 +1,48 @@
 # 配置、上线与回滚
 
+## 2026-12-11 过期预览回流分流、ZIP 路径冲突预检与运维收尾（Backend / Console / CLI & MCP / MCP Registry 已上线）
+
+本次增量为 `2.0.1` 轻量转化与稳定性收口（**零新增 Flyway SQL 迁移、零新增环境变量/配置项、零新增第三方依赖、零新增后端 `ErrorCode`**，不批量扫盘重写历史 `expired.html`）。获负责人正式授权后，**Backend（`origin/master@3857dd252ccfadae88066d0369a45f8d4fd31edf`、`ACK prd/previewship` `revision 174`）、Console（`origin/main@36950478a1846056af6f5bcd6bf185025feab630`）、`previewship@1.0.14`、`previewship-mcp@1.0.16` 及官方 MCP Registry `io.github.blockdancez/previewship@1.0.16`** 已全部完成发布与只读核验；预览网关 `ACK prd/previewship-nginx` 当前仍处于 `revision 16` 过渡态（后端保留兼容判定，待网关镜像滚动升版）。
+
+1. **增量范围与生产上线实况**：
+   - **Backend 生产部署（已完成并只读核验通过）**：`origin/master@3857dd252ccfadae88066d0369a45f8d4fd31edf`（7 文件，指纹 `5c09f581`），`ACK prd/previewship` 已滚动至 **`revision 174`**（镜像标签 `prd_2026-12-11-15-06-49`，`1/1 Running`、`0` 重启，启动日志 `0` ERROR/WARN）；运行制品经只读字节码核验已包含 `validateArchivePaths`、`DeployService` 同步预检、`GlobalExceptionHandler` `DeploymentArtifactException` `400` 映射及新版 8 语种「仅原发布者可恢复」`expired.html` 文案；公网 `GET https://api.previewship.com/health` 返回 `HTTP 200` `UP`，在线游客子域 `X-Robots-Tag: noindex, nofollow, noarchive` 正常；
+   - **预览网关实时状态（过渡态）**：`ACK prd/previewship-nginx` 实测维持 **`revision 16`**（镜像标签 `prd_nginx_2026-07-28-10-04-54`，`1/1 Running`、`0` 重启；升版流水线尚在队列或待云效页内确认），后端 `PreviewTrafficService` 已启用 `Sec-Fetch-Dest / Accept` 过渡兼容，线上预览与统计正常，待后续网关完成升版后即可自动启用 `X-Original-URI` / `X-Original-Method` 透传与目录索引直达；
+   - **Console 生产部署（已完成）**：由 `e5d9b7194be07d642e1ba0bf6cad06b03f534c94` 非强推更新至 **`36950478a1846056af6f5bcd6bf185025feab630`**（共 **19 文件**：16 跟踪修改 + 3 新增，推送前 `LC_ALL=C` 全集 SHA-256 为 `0d0ee048719801f873116ca64ae80340dc6d1a7f21e0319ee6568d622db22d8a`，远端 `ls-remote origin refs/heads/main` 核验一致）；触发 Vercel Production 自动构建部署并达成 **`success`**，GitHub Deployment ID **`8463992098`**，Vercel Deployment ID **`8pShoQbN23wSsPqU8CE38fHoZVxX`**；
+   - **过期预览三环分流（`AC-01` ~ `AC-03`）**：
+     - 新生成 `expired.html`（Backend `3857dd25` / `revision 174` 已生效）8 语种明示访客无法通过登录查看他人过期内容，次按钮收窄为原作者恢复；
+     - Console 新增独立懒加载纯函数模块 `unavailable-preview-return.js` 与 8 语种文案模块 `unavailable-preview-auth-notice.ts`（零反向导入公网主入口），在 `/login` 与 `/register`（仅 Step 1）前置展示暖琥珀澄清条并提供本地化 `${buildLocalizedPublicPath('/try', locale)}?ref=expired_preview` 免登录试发分流，普通登录、`claim=1`、`plan=PRO_*` 严格零渲染；
+     - `/projects?from=unavailable_preview` 未匹配态（含旧版无 `slug`、0 项目新号、非本人项目）切换暖琥珀诚实双按钮横幅（绝不渲染他人 `slug`、零付费按钮）：主按钮进纯净 `/deploy`，次按钮按方案 A 跳转 `/deploy?starter=ai_report`；懒加载 `deploy.tsx` 复用零依赖 `GUEST_STARTER_TEMPLATES`（携带合法 `?starter=` 或 `0` 项目时展示 3 枚示例芯片并自动预填，与 `?project=` 覆写更新互不冲突），命中本人过期项目时 100% 保持原 `$3.90` 通行证 / Pro 升级与 `AccountType.INTERNAL` 隐藏付费按钮契约；
+   - **ZIP 文件/目录路径段前缀冲突双端 `HTTP 400 INVALID_ARCHIVE_PATH` 预检（`AC-04`）**：
+     - Console `zip-preflight.js` 抽出与后端同构的 `registerArchivePathConflict` 并在中央目录扫描阶段同步拦截正反序文件/目录前缀冲突、显式目录与文件冲突及同名/大小写折叠冲突（同前缀兄弟文件如 `assets/images/hero` 与 `assets/images/hero-banner.png`、`__MACOSX` 元数据 100% 放行），同步升级 8 份 `deploy.json` 的 `errors.INVALID_ARCHIVE_PATH` 与 `errorActions.INVALID_ARCHIVE_PATH` 提示，选包阶段 0 次上传请求即阻断；
+     - Backend 同步入口与落盘兜底统一收敛为既有 `HTTP 400 INVALID_ARCHIVE_PATH`，零宿主机路径泄露且零配额误扣（已随 `revision 174` 上线生效）；
+   - **共享来源归因脱敏补修（`AC-02` / `AC-03` 隐私闭环）**：
+     - Console `marketing-analytics.ts` 新增共享 `sanitizeMarketingReferrer` 并在采集写盘、读取存量 `localStorage` 原地自净、事件发送（顶层 `referrer` 与 `properties.{referrer,first_referrer,last_referrer}`）及 OAuth/API 归因载荷四处收口：剥离预览子域（`*.previewship.net` / `*.previewship.cc` / `*.mellowcade.com` / `*.previewship.local` / `*.previewship.test`）、本机回环预览地址及站内查询串中的项目 `slug`，预览子域收敛为非识别性规范来源 `https://preview.<rootDomain>`（其中 `preview` 为后端 `InternalSubdomains` 永久保留词，100% 兼容 `AdminAnalyticsRepository` 的 `preview_referral` 归因口径），常规外部来源不受影响；
+   - **线上 5 项只读探针实测（`https://previewship.com`，零写操作）**：
+     - 首页主包压降：`GET /` 返回 `HTTP 200`，主入口切换为 `/assets/main-Cv3K0OB2.js`，raw `222,028 B`、在线 `Accept-Encoding: gzip` 传输 **`70,877 B`**（较 `6069b4a` `203,437 B` 压降 **`-65.16%`**，远高于 `≥ 35%` 门槛；离线 `gzip 6` 为 `70,353–70,358 B` / `-65.42%`）；
+     - 合规资产：`GET /.well-known/security.txt` 返回 `HTTP 200`、`text/plain; charset=utf-8`、`349 B`（与源文逐字节一致）；`GET /terms` 返回 `HTTP 200` 且唯一命中 `id="abuse"`（`count=1`）；
+     - 无头 Playwright 交互与 Cookie 核验：`/login?returnTo=%2Fprojects%3Ffrom%3Dunavailable_preview` 可见渲染 `[data-unavailable-preview-auth-notice="true"]`，经语言选择器切 `日本語` 后渲染日语文案并点击直达 `https://previewship.com/ja/try?ref=expired_preview`（`html.lang="ja"`、`0` `pageerror`、`0` React `#418`），上下文 `0` 条 `domain` 命中 `.previewship.net` 的 Cookie。
+2. **CLI / MCP 发包与官方 MCP Registry 同步（已完成）**：
+   - **`previewship@1.0.14`**：已正式发布至 `npmjs.org`（`npm view previewship version` = `1.0.14`，`https://registry.npmjs.org/previewship/1.0.14` 返回 `HTTP 200`）；Node `v22.23.4` 构建与单测 `5/5` 通过；
+   - **`previewship-mcp@1.0.16`**：已正式发布至 `npmjs.org`（`npm view previewship-mcp version` = `1.0.16`，`https://registry.npmjs.org/previewship-mcp/1.0.16` 返回 `HTTP 200` 且含 `"mcpName": "io.github.blockdancez/previewship"`）；Node `v22.23.4` 构建与单测 `3/3` 通过；
+   - **官方 MCP Registry 同步**：触发公开根仓 OIDC 工作流 `publish-mcp-registry.yml`（Run ID **`48734728679`**，结论 **`success`**）；只读核验 `https://registry.modelcontextprotocol.io/v0/servers?search=previewship` 已返回 `io.github.blockdancez/previewship` `version: "1.0.16"`（`isLatest: true`、`status: "active"`），`PREVIEWSHIP_API_KEY` 为可选（`mcp/server.json` 声明 `isRequired: false`，注册表响应未标必填，等价 `isRequired === false`）；
+   - **公开根仓归档**：同步更新 `docs/version/2.0.1/{release,verification}.md` 并经脱敏审计后非强推至 `origin/main`。
+3. **回滚基线**：
+   - **Backend**：`ACK prd/previewship` 回退至 `revision 173`（`origin/master@4dd9ab2893762a9e4f3d5dc34485609ece731845`，镜像标签 `prd_2026-12-10-10-17-06`）；
+   - **预览网关**：`ACK prd/previewship-nginx` 当前即在 `revision 16`（镜像标签 `prd_nginx_2026-07-28-10-04-54`，后续升版后若异常可回退至此版，后端保留缺少 `X-Original-URI` 时的过渡兼容判定）；
+   - **Console**：Vercel 一键回退至 `origin/main@e5d9b7194be07d642e1ba0bf6cad06b03f534c94`（GitHub Deployment `8457576600`）对应生产部署或执行 `git revert 36950478a1846056af6f5bcd6bf185025feab630`；
+   - **CLI / MCP**：npm 已发布版本不可覆盖，如发现异常以补丁版本（`1.0.15` / `1.0.17`）向前修复，并重新触发 MCP Registry 工作流。
+
+## 2026-12-11 Console 游客过期草稿解锁与水合首击保真补丁（`e5d9b71`）生产发布与回滚
+
+本次为纯前端 Console 稳定性热修（零 Backend、数据库、K8s、CLI、MCP 或 Nginx 变更），重点修复游客过期草稿在刷新回查或跨标签并发场景下的表单锁死与水合前首击丢失问题。
+
+1. **代码基线与变更摘要（已完成上线）**：
+   - **代码基线**：Console 由 `94a42a3e661734df0fa55c650617fe6af3855983` 非强推更新至 `e5d9b7194be07d642e1ba0bf6cad06b03f534c94`（共 **25 文件**，`+1,831 / -133` 行），已触发 Vercel Production 自动部署上线；
+   - **核心修复（4 项）**：① `/try` 与共享上传器（`InlineGuestUploader` / `ContentGuestUploaderExperiment`）在回查遇 `410/404` 过期草稿时自动解锁进度锁与表单并允许直接重发；② `#claim` 认领与回查遇 `5xx` 或断网时保留有效草稿可恢复；③ 缺失 `savedAt` 的历史草稿与 `429` 限流响应下防止已过期草稿复活；④ 跨标签页迟到 `201` 响应保护及水合前首击 `Paste HTML` 意图保真（`pre-hydration-uploader-intent.ts`）；
+   - **线上主包基线**：离线 `gzip 6` 为 `69,283 B`（raw `218,669 B`），线上主包 `main-2inWxvnq.js` 在线 gzip `69,811 B`（较 `6069b4a` 压降 **`-65.68%`**）。
+2. **回滚基线**：
+   - **Console 回滚基线**：提交 `94a42a3e661734df0fa55c650617fe6af3855983` / Vercel Deployment **`7oBsH1BSv9WdFe94n84CTsGf9RYX`**（GitHub Deployment `8435010395`），可在 Vercel 一键回退或 `git revert e5d9b7194be07d642e1ba0bf6cad06b03f534c94`。
+
 ## 2026-12-10 Console 性能瘦身增量补丁（AC-16）生产发布与回滚
 
 本次为纯前端 Console 增量性能补丁（零 Backend、数据库、K8s、CLI、MCP 或 Nginx 变更），通过交互按需唤醒轻量上传壳、按路由/语种精细分片、`me-session` 离线重连状态同步及无前缀路由语言保持修复，在不破坏 `v5` 34 路由实验边界与 PSL 合规资产的前提下，将公网首屏 JS 体积全面压降至 `≥ 35%` 目标线以下。
