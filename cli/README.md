@@ -18,10 +18,10 @@ npx skills add blockdancez/PreviewShip --skill share-codex-chat -a codex -g --ye
 npx skills add blockdancez/PreviewShip --skill share-codex-chat -a codex --yes
 
 # Share Claude Code Chat: global install
-npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex -g --yes
+npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code -g --yes
 
 # Share Claude Code Chat: project-local install
-npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex --yes
+npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code --yes
 ```
 
 ## Quick Start
