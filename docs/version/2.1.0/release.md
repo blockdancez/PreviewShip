@@ -2,7 +2,7 @@
 
 ## 2026-12-13 Wave 1（P0）发布前置、执行顺序与回滚基线（待授权生产发布）
 
-> **当前状态（2026-12-13 已发布核心前后端）**：后端 `69e18f2bd166a78961e97d8fec2741e225f6fd6d`（`revision 176`，含 `V48` 与单项目交付包配置）及前端 `b1bd2f19461335e84ce41530be95c28997a517d6`（`origin/main`，Vercel Production Deployment `8507094711`）均已上线并通过只读探针核验；`NetworkPolicy` 清单已应用。剩余 3 项运维尾项待窗口收口：预览网关实际滚动升版、集群网络策略开关/主机层元数据加固、低峰窗口 `product_events` 在线 `pg_repack`。
+> **当前状态（2026-12-13 已发布全栈核心组件）**：后端 `69e18f2bd166a78961e97d8fec2741e225f6fd6d`（`revision 176`，含 `V48` 与单项目交付包配置）、预览网关（`revision 17`，`prd_nginx_2026-12-13-12-40-00`）及前端 `b1bd2f19461335e84ce41530be95c28997a517d6`（`origin/main`，Vercel Production Deployment `8507094711`）均已上线并通过只读探针核验；`NetworkPolicy` 清单已应用。剩余 2 项基础设施维护窗口尾项：集群网络策略开关/主机层元数据加固、低峰窗口 `product_events` 在线 `pg_repack`。
 
 ### 1. 发布前置核对
 

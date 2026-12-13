@@ -56,10 +56,14 @@
    - **托管边缘**：**`12 / 12`** 条旧英文指南全部返回精确 **`HTTP/2 301`** 且单跳至目标支柱页 `HTTP 200`；**`7 / 7`** 非英语 `/<locale>/showcase/3` 全部返回 **`HTTP 200`**；`robots.txt` 仅含 `Disallow: /admin`；应用与鉴权路由均返回 `X-Robots-Tag: noindex, nofollow`；`/.well-known/security.txt` `HTTP 200`（`349 B`），`/terms` `id="abuse"` 唯一命中；主包 `main-BPMstrWr.js` `222,050 B` raw / **`70,881 B` 线上 wire gzip**（`≤ 75 KB`）；
    - **线上无头 Chromium 只读检查**：`/` 桌面零 `Loading publisher…` 且点击 MCP 页签可见 `claude mcp add` 与 Cursor 入口、`0` `pageerror`；`/pricing` `1440×900` 全部 `4 / 4` CTA 落入首屏（底边 `506–521px`）、`0` `pageerror`；`/` 移动 `390×844` 上传器顶边 `193px ≤ 260px`、`CLS = 0`；`/guides/upload-html-file` 与 `/guides/paste-html-get-url` 移动 `390×844` 实测 `CLS = 0.0000`、`0` 横向溢出、`0` `pageerror`；`/showcase` 14 张图片 `0` 破图、`0` 旧小游戏噪音；全上下文 `0` 条 `.previewship.net` Cookie。
 
-### 5. 待收口运维尾项与持续观察项（如实记录）
+3. **预览网关生产升版实证（PASS）**：
+   - 运行实例已由 `revision 16` 滚动至 **`revision 17`**（镜像标签 `prd_nginx_2026-12-13-12-40-00`，`1/1 Ready`、`0` 重启、`0` 错误日志）；
+   - 容器内生效配置命中 `map $uri $preview_directory_index`、`proxy_set_header X-Original-URI` / `X-Original-Method` 及 `add_header Cache-Control "private, no-store" always`；
+   - 公网只读探针实测：3/3 线上密码保护预览子域匿名访问均返回 **`HTTP/2 401`** + **`cache-control: private, no-store`** + `x-robots-tag: noindex, nofollow, noarchive`，线上公开预览子域返回 **`HTTP/2 200`**。
 
-1. **预览网关升版待核实**：生产预览网关当前实测仍处于旧版（`revision 16`），后端过渡兼容逻辑生效无业务中断，待网关流水线实际滚动升版后补测 `X-Original-URI` 与受保护预览 `Cache-Control: private, no-store`；
-2. **网络隔离策略生效依赖集群开关**：`NetworkPolicy` 清单已应用且无损业务外呼，但实测当前集群网络插件策略执行处于关闭态，实际阻断云元数据端点需集群侧评估开启或改在主机元数据层加固；
-3. **`product_events` 在线物理瘦身待维护窗口**：当前表级 `autovacuum`（`V48`）已生效，历史物理空洞（`8,769 MB`）待运维在低峰窗口执行 `pg_repack` 及前后 90 天只读对账；
-4. **非阻塞前端观察**：线上 `/showcase` 存在 1 条 React `#418` 水合文本差异（视觉与图片正常无破图，`/`、`/pricing` 及移动端均 `0` `pageerror`），已交前端开发排查修净；
-5. **持续观察**：授权账号正式结账页跳转抽检（不扣款）及上线后 24–48h 风控 `UNKNOWN` 率（目标 `< 5%`）与 `v5` 50/50 队列稳定性。
+### 5. 待收口基础设施尾项与持续观察项（如实记录）
+
+1. **网络隔离策略生效依赖集群开关**：`NetworkPolicy` 清单已应用且无损业务外呼，但实测当前集群网络插件策略执行处于关闭态，实际阻断云元数据端点需集群侧评估开启或改在主机元数据层加固；
+2. **`product_events` 在线物理瘦身待维护窗口**：当前表级 `autovacuum`（`V48`）已生效，历史物理空洞（`8,769 MB`）待运维在低峰窗口执行 `pg_repack` 及前后 90 天只读对账；
+3. **非阻塞前端观察**：线上 `/showcase` 存在 1 条 React `#418` 水合文本差异（视觉与图片正常无破图，`/`、`/pricing` 及移动端均 `0` `pageerror`），已交前端开发排查修净；
+4. **持续观察**：授权账号正式结账页跳转抽检（不扣款）及上线后 24–48h 风控 `UNKNOWN` 率（目标 `< 5%`）与 `v5` 50/50 队列稳定性。
