@@ -33,6 +33,16 @@ PreviewShip 不是源码构建平台。React、Vue、Vite、Next、Astro、Svelt
 | Agent Skill | `$share-codex-chat` / `$share-claude-code-chat` | 将 Codex 或 Claude Code 会话发布成可分享的高保真聊天页 |
 | 控制台上传 | 拖拽 zip 到网页 | 零工具依赖 |
 
+## CLI 匿名预览
+
+未配置 API Key 时，可以先部署一份保留 24 小时的公开预览：
+
+```bash
+npx previewship deploy ./examples/hello-previewship
+```
+
+将输出中的 Preview URL 发给评审者。Claim URL 用于认领项目，请自行保管。在 CI 中加上 `--require-auth`，可让缺少 API Key 的部署以退出码 2 结束。
+
 ## 支持的输入
 
 | 输入 | 是否支持 | 说明 |
