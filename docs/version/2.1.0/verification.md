@@ -44,13 +44,22 @@
    - 合法公开 Showcase 匿名 `HEAD/GET /public/showcase/pages/{id}` 返回 `200`（未知 ID `404`）；`GET /public/showcase/items?category=featured` 排除旧小游戏并实测后端耗时由 `4.32s` 降至 **`30.4 ms` 冷态 / `2.75 ms` 热态**；
    - 无头 Chromium 多视口实测：`/pricing` `1440×900` 与 `1366×768` × 8 语 **`16 / 16`** 全部 4 CTA 落入首屏（最大底边 `538px`）；`/` 桌面带草稿 `0` 次 `Loading publisher…` 灰态，移动 `390×844` 上传器顶边 **`193px ≤ 260px`**，点击 MCP 页签可见 `claude mcp add` 与 Cursor 深链；英文指南 `390×844` 冷开真实 `CLS` 为 **`0.0002–0.0091 < 0.05`**；`/showcase` 首排卡片 `y=241px ≤ 320px`、12 张标杆 0 破图且无静态点赞数；`320/360/390/768/1366/1440px` × 8 语多视口巡检 **`0` 横向溢出、`0` `pageerror`、`0` React `#418`**。
 
-### 4. 未验证边界（待生产发布窗口补证）
+### 4. 2026-12-13 生产上线后只读实证（Backend + Console 已上线，零生产写操作）
 
-以下项目因生产尚未发布而未执行线上实测，须在授权上线窗口逐项补齐：
+1. **后端生产 6 步只读核验（PASS）**：
+   - 运行实例：`revision 176`（`1/1 Ready`，`0` 重启，镜像标签 `prd_2026-12-13-12-24-19`），启动与运行日志 `0` `ERROR`/`WARN`；
+   - 制品与配置：运行 JAR 命中 `V48__product_events_autovacuum.sql`、`ProjectPassService$CheckoutTarget`、`OpenRouterContentRiskClient$Sleeper` 与 `ShowcaseService$ShowcasePageView`；单项目交付包价格与 30 天配置已在运行环境加载；
+   - 数据库只读核验：Flyway `V48` 已于 `2026-12-13 04:27:25 UTC` 执行成功（`7 ms`），`product_events` 表级 `autovacuum` 参数已生效；
+   - 公网只读探针：`GET /health` `HTTP 200`（全部依赖为 `true`）、`HEAD /public/showcase/pages/3` 翻转至 **`HTTP/2 200`**、`GET /public/showcase/items?category=featured` 返回 **`HTTP/2 200`**（`Cache-Control: public, max-age=60, stale-while-revalidate=300`，旧小游戏已排除）、`GET /public/showcase/tags?category=featured` 仅返回 `[{"tag":"html","count":1}]`，匿名 `/auth/me` 与 `/console/projects` 返回 `401`。
+2. **前端 Vercel Production 托管边缘与无头 Chromium 线上只读实证（PASS）**：
+   - GitHub Deployment `8507094711`（`origin/main@b1bd2f19461335e84ce41530be95c28997a517d6`）达成 `success`；
+   - **托管边缘**：**`12 / 12`** 条旧英文指南全部返回精确 **`HTTP/2 301`** 且单跳至目标支柱页 `HTTP 200`；**`7 / 7`** 非英语 `/<locale>/showcase/3` 全部返回 **`HTTP 200`**；`robots.txt` 仅含 `Disallow: /admin`；应用与鉴权路由均返回 `X-Robots-Tag: noindex, nofollow`；`/.well-known/security.txt` `HTTP 200`（`349 B`），`/terms` `id="abuse"` 唯一命中；主包 `main-BPMstrWr.js` `222,050 B` raw / **`70,881 B` 线上 wire gzip**（`≤ 75 KB`）；
+   - **线上无头 Chromium 只读检查**：`/` 桌面零 `Loading publisher…` 且点击 MCP 页签可见 `claude mcp add` 与 Cursor 入口、`0` `pageerror`；`/pricing` `1440×900` 全部 `4 / 4` CTA 落入首屏（底边 `506–521px`）、`0` `pageerror`；`/` 移动 `390×844` 上传器顶边 `193px ≤ 260px`、`CLS = 0`；`/guides/upload-html-file` 与 `/guides/paste-html-get-url` 移动 `390×844` 实测 `CLS = 0.0000`、`0` 横向溢出、`0` `pageerror`；`/showcase` 14 张图片 `0` 破图、`0` 旧小游戏噪音；全上下文 `0` 条 `.previewship.net` Cookie。
 
-1. Vercel 托管边缘 12 条旧英文指南精确 `HTTP 301` 与 7 语 `/:locale/showcase/:itemId` `HTTP 200` 响应；
-2. 生产后端滚动发布后的固定 6 步只读核验、`V48` 迁移生效与线上 `HEAD /public/showcase/pages/{id}` `200`；
-3. 生产预览网关滚动升版后的 `X-Original-URI` / `$preview_directory_index` 与受保护预览 `Cache-Control: private, no-store` 实测；
-4. 生产 `NetworkPolicy` 应用后的元数据阻断与正常公网外呼探活；
-5. 运维窗口执行 `product_events` 在线 `pg_repack` 物理瘦身（目标 `< 600 MB` 及 90 天窗口 100% 一致性对账）；
-6. 授权账号在正式商店打开结账页核验（确认进入托管结账页且不产生真实扣款）及 24–48h 风控 `UNKNOWN` 率（目标 `< 5%`）持续观测。
+### 5. 待收口运维尾项与持续观察项（如实记录）
+
+1. **预览网关升版待核实**：生产预览网关当前实测仍处于旧版（`revision 16`），后端过渡兼容逻辑生效无业务中断，待网关流水线实际滚动升版后补测 `X-Original-URI` 与受保护预览 `Cache-Control: private, no-store`；
+2. **网络隔离策略生效依赖集群开关**：`NetworkPolicy` 清单已应用且无损业务外呼，但实测当前集群网络插件策略执行处于关闭态，实际阻断云元数据端点需集群侧评估开启或改在主机元数据层加固；
+3. **`product_events` 在线物理瘦身待维护窗口**：当前表级 `autovacuum`（`V48`）已生效，历史物理空洞（`8,769 MB`）待运维在低峰窗口执行 `pg_repack` 及前后 90 天只读对账；
+4. **非阻塞前端观察**：线上 `/showcase` 存在 1 条 React `#418` 水合文本差异（视觉与图片正常无破图，`/`、`/pricing` 及移动端均 `0` `pageerror`），已交前端开发排查修净；
+5. **持续观察**：授权账号正式结账页跳转抽检（不扣款）及上线后 24–48h 风控 `UNKNOWN` 率（目标 `< 5%`）与 `v5` 50/50 队列稳定性。

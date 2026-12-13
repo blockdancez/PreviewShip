@@ -1,10 +1,11 @@
 # PreviewShip 2.1.0
 
-2026-12-13 Wave 1（P0 商业化转化修复、英文 SEO/Showcase 治理与底层稳定性加固）已完成本地与隔离环境全栈终验（`LOCAL PASS`），代码已合入并推送至各对应分支，**生产发布与运维操作待负责人另行通知后执行**：
+2026-12-13 Wave 1（P0 商业化转化修复、英文 SEO/Showcase 治理与底层稳定性加固）已完成**后端与前端生产发布及线上只读终验**（3 项运维尾项及 1 项非阻塞前端水合差异按实记录并跟进）：
 
-- **Backend（`origin/master` & `dev_2.1.0`）**：`69e18f2bd166a78961e97d8fec2741e225f6fd6d`（基于 `3857dd252ccfadae88066d0369a45f8d4fd31edf`，37 文件），已合入推送 `origin/master`，待经生产流水线发布；
-- **Console（`origin/dev_2.1.0`）**：`b1bd2f19461335e84ce41530be95c28997a517d6`（基于 `36950478a1846056af6f5bcd6bf185025feab630`，83 路径，推送前全集 SHA-256 `f82f6a3719154896d318dab97800b04a9f4ad2c062a1eda6d308254683967216`）。为避免推送 `origin/main` 提前触发 Vercel 生产自动部署导致前后端版本错配，前端当前推送至 `origin/dev_2.1.0` 待命，待后端完成生产发布后再合入推送 `origin/main`；
-- **公开根仓（`origin/main`）**：同步修复 `cli/README.md` 的 `share-claude-code-chat` 命令参数（`-a codex` → `-a claude-code`）并归档本版本脱敏文档。
+- **Backend（`origin/master` & `dev_2.1.0`）**：`69e18f2bd166a78961e97d8fec2741e225f6fd6d`（基于 `3857dd252ccfadae88066d0369a45f8d4fd31edf`，37 文件），已滚动上线生产并完成 6 步只读终验（`revision 176`，`1/1 Ready`、`0` 重启、Flyway `V48` `7ms` 成功、单项目交付包正式价格配置已加载）；
+- **Console（`origin/main` & `origin/dev_2.1.0`）**：`b1bd2f19461335e84ce41530be95c28997a517d6`（基于 `36950478a1846056af6f5bcd6bf185025feab630`，83 路径，推送前全集 SHA-256 `f82f6a3719154896d318dab97800b04a9f4ad2c062a1eda6d308254683967216`），已合入 `origin/main` 并触发 Vercel Production 部署成功（GitHub Deployment `8507094711`），实测 12/12 精确 `HTTP 301`、7/7 多语言 Showcase `HTTP 200` 及主包在线 gzip `70,881 B` 全部通过；
+- **公开根仓（`origin/main`）**：已同步修复 `cli/README.md` 的 `share-claude-code-chat` 命令参数（`-a codex` → `-a claude-code`）并归档本版本脱敏文档与上线实证。
+- **如实记录的待收口运维/观察项**：预览网关生产实例实测仍处于旧版过渡态（后端兼容保护生效，无中断）、集群网络策略执行开关当前为关闭态（需集群侧评估开启或主机层隔离）、`product_events` 物理表重组待低峰维护窗口执行，以及线上 `/showcase` 1 处非阻塞水合文本差异已交前端跟进。
 
 ## 核心变更范围
 
