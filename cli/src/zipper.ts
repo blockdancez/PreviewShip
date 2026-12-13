@@ -16,7 +16,9 @@ export const DEFAULT_EXCLUDE_PATTERNS = [
   'Thumbs.db',
   '.env',
   '.env.*',
-  '*.log',
+  '**/*.log',
+  '**/*.{pem,key,p12,pfx,jks}',
+  '**/{id_rsa,id_dsa,id_ed25519,id_ecdsa,credentials.json}',
   '.vscode/**',
   '.idea/**',
   '__pycache__/**',
@@ -47,17 +49,21 @@ export function packDirectory(dirPath: string, excludePatterns: string[]): Promi
 
     let entryCount = 0;
     const archive = archiver('zip', { zlib: { level: 6 } });
-    archive.on('entry', () => entryCount++);
-    archive.on('error', reject);
-    archive.on('warning', (err) => {
-      if (err.code !== 'ENOENT') reject(err);
+    archive.on('entry', entry => {
+      if (entry.stats?.isSymbolicLink()) {
+        archive.abort();
+        reject(new Error('Symbolic links cannot be uploaded. Select a directory of regular static files.'));
+      } else if (entry.stats?.isFile()) entryCount++;
     });
+    archive.on('error', reject);
+    archive.on('warning', reject);
 
     archive.pipe(passthrough);
     archive.glob('**/*', {
       cwd: dirPath,
       ignore: excludePatterns,
       dot: false,
+      skip: ['**/.*', '**/node_modules', '**/__pycache__', '**/coverage'],
     });
     archive.finalize();
   });
@@ -97,26 +103,28 @@ export function hasPdfSignature(filePath: string): boolean {
 }
 
 function packSingleFile(filePath: string, staticPath: string): Promise<{ buffer: Buffer; fileCount: number }> {
+  return packEntries([[staticPath, fs.createReadStream(filePath)]]);
+}
+
+/** 内联内容复用单文件静态根，ZIP 路径仅由受控的格式或编译器输出确定。 */
+export function packStaticText(files: Record<string,string>) {
+  return packEntries(Object.entries(files).map(([name, text]) => ['.vercel/output/static/' + name, Buffer.from(text)]));
+}
+
+function packEntries(entries: [string, Buffer | fs.ReadStream][]): Promise<{buffer:Buffer; fileCount:number}> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     const passthrough = new PassThrough();
-    passthrough.on('data', (chunk: Buffer) => chunks.push(chunk));
-    passthrough.on('end', () => {
-      resolve({
-        buffer: Buffer.concat(chunks),
-        fileCount: 1,
-      });
-    });
+    passthrough.on('data', (chunk:Buffer) => chunks.push(chunk));
+    passthrough.on('end', () => resolve({buffer:Buffer.concat(chunks),fileCount:entries.length}));
 
     const archive = archiver('zip', { zlib: { level: 6 } });
     archive.on('error', reject);
-    archive.on('warning', (err) => {
-      if (err.code !== 'ENOENT') reject(err);
-    });
+    archive.on('warning', reject);
 
     archive.pipe(passthrough);
     archive.append(JSON.stringify({ version: 3 }), { name: BUILD_OUTPUT_CONFIG_PATH });
-    archive.append(fs.createReadStream(filePath), { name: staticPath });
+    for (const [name, content] of entries) archive.append(content, {name});
     archive.finalize();
   });
 }

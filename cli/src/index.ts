@@ -13,6 +13,7 @@ export {
   redeployProject,
   getProjectAccess,
   updateProjectAccess,
+  updateProjectSlug,
   listProjectVersions,
   rollbackProjectVersion,
 } from './deployer.js';

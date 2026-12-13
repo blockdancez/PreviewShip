@@ -8,6 +8,12 @@ const GUEST_SESSIONS_FILENAME = 'guest-sessions.json';
 
 type GuestSessionMap = Record<string, GuestSessionRecord>;
 
+/** 仅凭当前本机保存且未过期的会话查询指定部署，不把认领凭据交给工具调用者。 */
+export function guestSessionForDeployment(id: number, serverUrl: string): GuestSessionRecord | undefined {
+  return Object.values(readSessionsFile(getGuestSessionsPath())).find(record =>
+    isValidActiveSession(record, serverUrl) && record.deploymentId === id);
+}
+
 /** 获取本地匿名会话缓存文件路径（~/.previewship/guest-sessions.json） */
 export function getGuestSessionsPath(): string {
   return path.join(getConfigDir(), GUEST_SESSIONS_FILENAME);
@@ -30,7 +36,8 @@ export function normalizeDeployPath(deployPath: string): string {
 
 /** 计算会话缓存键：SHA-256(normalizedDeployPath + "::" + projectName) */
 export function computeGuestSessionKey(deployPath: string, projectName: string): string {
-  const normalizedPath = normalizeDeployPath(deployPath);
+  // 内联输入使用独立的逻辑键，不解析用户工作区中的同名路径。
+  const normalizedPath = deployPath.startsWith('inline\0') ? deployPath : normalizeDeployPath(deployPath);
   return crypto
     .createHash('sha256')
     .update(`${normalizedPath}::${projectName}`)
@@ -145,6 +152,7 @@ export function saveGuestSession(
 
   const key = computeGuestSessionKey(deployPath, projectName);
   next[key] = {
+    ...(record.deploymentId ? { deploymentId: record.deploymentId } : {}),
     projectId: record.projectId,
     projectName: record.projectName,
     previewUrl: record.previewUrl,

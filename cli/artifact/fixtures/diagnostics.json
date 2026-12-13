@@ -1,0 +1,15 @@
+[
+  {
+    "source": "import Chart from 'other-chart';\nexport default Chart;",
+    "code": "UNSUPPORTED_IMPORT",
+    "package": "other-chart"
+  },
+  {
+    "source": "export default function App( {",
+    "code": "TSX_SYNTAX"
+  },
+  {
+    "source": "export const Title = () => <b>Title</b>;",
+    "code": "MISSING_DEFAULT_EXPORT"
+  }
+]

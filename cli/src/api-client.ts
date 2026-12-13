@@ -18,7 +18,7 @@ import { ApiError } from './types.js';
 const REQUEST_TIMEOUT_MS = 10_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-const PKG_VERSION = '1.0.14';
+const PKG_VERSION = '1.1.0';
 
 /**
  * PreviewShip HTTP 客户端
@@ -144,6 +144,14 @@ export class ApiClient {
       headers: { ...this.authHeaders() },
     });
     return this.handleResponse<ProjectItem>(resp);
+  }
+
+  /** 改名只走项目所有者的授权入口，保留服务端错误状态。 */
+  async updateProjectSlug(id: number, slug: string): Promise<{projectId:number;slug:string;previewUrl:string}> {
+    const resp = await this.fetchWithTimeout(`${this.serverUrl}/v1/projects/${id}/slug`, {
+      method:'PATCH', headers:{...this.authHeaders(), 'Content-Type':'application/json'}, body:JSON.stringify({slug})
+    });
+    return this.handleResponse(resp);
   }
 
   /** DELETE /v1/projects/{id} — 删除项目 */

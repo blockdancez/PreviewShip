@@ -214,6 +214,8 @@ export class ApiError extends Error {
 export interface DeployOptions {
   /** 要部署的目录路径、单个 HTML、Markdown 或 PDF 文件路径（默认当前目录） */
   path?: string;
+  /** MCP 内存直发，和本地路径互斥。 */
+  inline?: { format: 'html' | 'markdown' | 'tsx'; source: string };
   /** 项目名称（默认为目录名或单文件名） */
   projectName?: string;
   /** 额外排除模式 */
@@ -257,6 +259,7 @@ export interface DeployResult {
 
 /** 本地持久化的匿名会话记录（仅存 0600 权限文件） */
 export interface GuestSessionRecord {
+  deploymentId?: number;
   projectId: number;
   projectName: string;
   previewUrl: string;

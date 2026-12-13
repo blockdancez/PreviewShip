@@ -1,10 +1,8 @@
-import * as path from 'node:path';
-import * as fs from 'node:fs';
+import { prepareDeployment } from './deploy-input.js';
 import { ApiClient } from './api-client.js';
 import { getApiKey, getServerUrl } from './config.js';
 import { contentCheckFailureMessage } from './content-risk.js';
-import { deleteGuestSession, getActiveGuestSession, saveGuestSession } from './guest-sessions.js';
-import { packDirectory, packHtmlFile, packMarkdownFile, packPdfFile, hasPdfSignature, DEFAULT_EXCLUDE_PATTERNS } from './zipper.js';
+import { deleteGuestSession, getActiveGuestSession, guestSessionForDeployment, saveGuestSession } from './guest-sessions.js';
 import { ApiError } from './types.js';
 import type {
   CreateGuestDeploymentResponse,
@@ -88,56 +86,14 @@ export async function deploy(options: DeployOptions = {}): Promise<DeployResult>
     };
   }
 
-  // 确定部署输入
-  const deployPath = path.resolve(options.path || '.');
-  if (!fs.existsSync(deployPath)) {
-    return {
-      success: false,
-      error: { code: 'INVALID_PATH', message: `Path not found: ${deployPath}` },
-    };
+  let prepared: Awaited<ReturnType<typeof prepareDeployment>>;
+  try {
+    prepared = await prepareDeployment(options);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return { success:false, error:{ code:error.code, message:error.message, details:error.details } };
   }
-
-  const stat = fs.statSync(deployPath);
-  const isHtmlFile = stat.isFile() && /\.html?$/i.test(deployPath);
-  const isMarkdownFile = stat.isFile() && /\.(md|markdown)$/i.test(deployPath);
-  const isPdfFile = stat.isFile() && /\.pdf$/i.test(deployPath);
-  if (!stat.isDirectory() && !isHtmlFile && !isMarkdownFile && !isPdfFile) {
-    return {
-      success: false,
-      error: { code: 'INVALID_PATH', message: `Deploy path must be a directory, a .html file, a .md file, or a .pdf file: ${deployPath}` },
-    };
-  }
-  if (isPdfFile && !hasPdfSignature(deployPath)) {
-    return {
-      success: false,
-      error: { code: 'INVALID_PDF_FILE', message: `PDF file is invalid or corrupted: ${deployPath}` },
-    };
-  }
-
-  // 确定项目名
-  const projectName = (options.projectName || path.basename(deployPath, path.extname(deployPath))).trim();
-  if (!projectName) {
-    return {
-      success: false,
-      error: { code: 'INVALID_PROJECT_NAME', message: 'Project name cannot be empty.' },
-    };
-  }
-  if (projectName.length > 180) {
-    return {
-      success: false,
-      error: { code: 'INVALID_PROJECT_NAME', message: 'Project name is too long. Use a shorter name, for example: my-html-preview.' },
-    };
-  }
-
-  // 打包
-  const packed = isHtmlFile
-    ? await packHtmlFile(deployPath)
-    : isMarkdownFile
-      ? await packMarkdownFile(deployPath)
-      : isPdfFile
-        ? await packPdfFile(deployPath)
-        : await packDirectory(deployPath, [...DEFAULT_EXCLUDE_PATTERNS, ...(options.excludePatterns || [])]);
-  const { buffer: zipBuffer, fileCount } = packed;
+  const { deployPath, projectName, buffer: zipBuffer, fileCount } = prepared;
 
   if (zipBuffer.length === 0 || fileCount === 0) {
     return {
@@ -204,6 +160,7 @@ async function deployGuest(params: {
 
   const claimUrl = buildClaimUrl(created.claimToken, created.claimUrl);
   safeSaveGuestSession(deployPath, projectName, {
+    deploymentId: created.deploymentId,
     projectId: created.projectId,
     projectName: created.projectName || projectName,
     previewUrl: created.previewUrl,
@@ -212,12 +169,17 @@ async function deployGuest(params: {
     serverUrl,
   });
 
-  const detail = await pollGuestDeployment(client, created.deploymentId, created.claimToken);
+  const detail = await pollUntilTerminal(() => guestDetail(client, created.deploymentId, created.claimToken));
+  if (!detail) {
+    return { success: false, deploymentId: created.deploymentId, isGuest: true, expiresAt: created.expiresAt, claimUrl,
+      error: {code:'DEPLOYMENT_STATUS_UNCONFIRMED', message:'The guest lookup has no matching status for this deployment.'} };
+  }
 
   if (detail.status === 'EXPIRED') {
     safeDeleteGuestSession(deployPath, projectName);
   } else if (detail.status === 'READY') {
     safeSaveGuestSession(deployPath, projectName, {
+      deploymentId: created.deploymentId,
       projectId: detail.projectId ?? created.projectId,
       projectName: detail.projectName || created.projectName || projectName,
       previewUrl: detail.previewUrl || created.previewUrl,
@@ -301,7 +263,7 @@ function buildDeployResult(
     error: {
       code: detail.failureCode || (detail.urlStatus === 'BLOCKED' ? 'CONTENT_RISK_HIGH'
         : detail.status === 'FAILED' ? 'DEPLOYMENT_FAILED' : `DEPLOYMENT_${detail.status}`),
-      message: contentCheckFailureMessage(detail) ?? (detail.errorMessage || `Deployment ended with status ${detail.status}.`),
+      message: contentCheckFailureMessage(detail) ?? (detail.errorMessage || `Deployment status: ${detail.status}. Check deployment ${detail.deploymentId} for updates.`),
       details: detail.contentRisk ? { contentRisk: detail.contentRisk } : undefined,
     },
   };
@@ -333,8 +295,16 @@ function safeDeleteGuestSession(deployPath: string, projectName: string): void {
  * 查询部署状态
  */
 export async function getStatus(deploymentId: number): Promise<DeploymentDetail> {
-  const client = createClient();
-  return client.getDeployment(deploymentId);
+  if (!getApiKey()) {
+    const server = getServerUrl();
+    const session = guestSessionForDeployment(deploymentId, server);
+    if (session) {
+      const detail = await guestDetail(new ApiClient(server), deploymentId, session.claimToken);
+      if (detail) return detail;
+      throw new ApiError(409, 'DEPLOYMENT_STATUS_UNCONFIRMED', 'The guest lookup has no matching deployment status.');
+    }
+  }
+  return createClient().getDeployment(deploymentId);
 }
 
 /** 查询部署记录 */
@@ -359,6 +329,10 @@ export async function listProjects(): Promise<ProjectsResponse> {
 export async function getProject(projectId: number): Promise<ProjectItem> {
   const client = createClient();
   return client.getProject(projectId);
+}
+
+export function updateProjectSlug(id: number, slug: string) {
+  return createClient().updateProjectSlug(id, slug);
 }
 
 /** 删除项目 */
@@ -409,43 +383,30 @@ export async function getUsage(): Promise<UsageResponse> {
  * 轮询认证部署状态直到终态或超时
  */
 async function pollDeployment(client: ApiClient, deploymentId: number): Promise<DeploymentDetail> {
-  return pollUntilTerminal(() => client.getDeployment(deploymentId));
+  const detail = await pollUntilTerminal(() => client.getDeployment(deploymentId));
+  if (!detail) throw new ApiError(408, 'DEPLOYMENT_STATUS_UNCONFIRMED', 'No deployment status received.', { deploymentId });
+  return detail;
 }
 
-/**
- * 轮询匿名游客部署状态直到终态或超时（通过 POST /public/guest/deployments/lookup 请求体传递凭据）
- */
-async function pollGuestDeployment(client: ApiClient, expectedDeploymentId: number, claimToken: string): Promise<DeploymentDetail> {
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-
-  while (Date.now() < deadline) {
-    const detail = await client.lookupGuestDeployment(claimToken);
-    // lookup 返回该项目最新一条部署；若短暂读到早于本次创建的旧部署记录则继续等待
-    if (
-      detail.deploymentId >= expectedDeploymentId &&
-      ['READY', 'FAILED', 'BLOCKED', 'EXPIRED', 'SUPERSEDED'].includes(detail.status)
-    ) {
-      return detail;
-    }
-    await sleep(POLL_INTERVAL_MS);
-  }
-
-  throw new Error('Deployment timed out (over 5 minutes). Check the console for details.');
+/** 游客查询返回项目最新回执，其他 ID 的状态不能归给本次部署。 */
+async function guestDetail(client: ApiClient, id: number, token: string) {
+  const detail = await client.lookupGuestDeployment(token);
+  return detail.deploymentId === id ? detail : undefined;
 }
 
-/** 公共终态轮询器 */
-async function pollUntilTerminal(fetchDetail: () => Promise<DeploymentDetail>): Promise<DeploymentDetail> {
+/** 超时只返回已观察到的匹配回执，调用者保留独立的部署查询句柄。 */
+async function pollUntilTerminal(fetchDetail: () => Promise<DeploymentDetail | undefined>) {
   const deadline = Date.now() + POLL_TIMEOUT_MS;
-
-  while (Date.now() < deadline) {
+  let last: DeploymentDetail | undefined;
+  do {
     const detail = await fetchDetail();
-    if (['READY', 'FAILED', 'BLOCKED', 'EXPIRED', 'SUPERSEDED'].includes(detail.status)) {
-      return detail;
+    if (detail) {
+      last = detail;
+      if (['READY', 'FAILED', 'BLOCKED', 'EXPIRED', 'SUPERSEDED'].includes(detail.status)) return detail;
     }
-    await sleep(POLL_INTERVAL_MS);
-  }
-
-  throw new Error('Deployment timed out (over 5 minutes). Check the console for details.');
+    if (Date.now() < deadline) await sleep(POLL_INTERVAL_MS);
+  } while (Date.now() < deadline);
+  return last;
 }
 
 function sleep(ms: number): Promise<void> {

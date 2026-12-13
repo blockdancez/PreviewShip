@@ -206,7 +206,7 @@ test('CLI 无 Key 默认 24h 匿名秒发、0600 凭证存储、同目录覆写�
 
     const firstPost = requests.find((r) => r.method === 'POST');
     assert.equal(firstPost.apiKeyHeader, undefined, '匿名请求不得携带 X-API-Key');
-    assert.equal(firstPost.userAgent, 'previewship-cli/1.0.14');
+    assert.equal(firstPost.userAgent, 'previewship-cli/1.1.0');
     assert.equal(firstPost.fields.clientType, 'cli');
     assert.equal(firstPost.fields.claimToken, undefined);
 
@@ -372,7 +372,7 @@ test('CLI 已配置 API Key 保持原 /v1/deployments 路径回归，且不写�
   }
 });
 
-test('CLI 二进制 --require-auth / --password 退出码 2、429 限流提示与 --version 1.0.14', { timeout: 20000 }, async () => {
+test('CLI 二进制 --require-auth / --password 退出码 2、429 限流提示与 --version 1.1.0', { timeout: 20000 }, async () => {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), 'previewship-cli-bin-'));
   const fakeHome = path.join(rootDir, 'home');
   const htmlPath = path.join(rootDir, 'page.html');
@@ -462,10 +462,10 @@ test('CLI 二进制 --require-auth / --password 退出码 2、429 限流提示�
     delete baseEnv.PREVIEWSHIP_API_KEY;
     delete baseEnv.CI;
 
-    // 1. --version 返回 1.0.14
+    // 1. --version 返回 1.1.0
     const ver = await runNode(cliOutfile, ['--version'], baseEnv);
     assert.equal(ver.code, 0);
-    assert.equal(ver.stdout.trim(), '1.0.14');
+    assert.equal(ver.stdout.trim(), '1.1.0');
 
     // 2. --require-auth 无 Key 返回退出码 2 与 NO_API_KEY
     const reqAuth = await runNode(cliOutfile, ['deploy', htmlPath, '--require-auth', '--json'], baseEnv);

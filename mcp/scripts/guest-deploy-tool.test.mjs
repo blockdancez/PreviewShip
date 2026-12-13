@@ -269,10 +269,12 @@ test('MCP package.json 与 server.json 版本及可选 API Key 契约校验', as
   const pkg = JSON.parse(await readFile(path.resolve('package.json'), 'utf-8'));
   const serverJson = JSON.parse(await readFile(path.resolve('server.json'), 'utf-8'));
 
-  assert.equal(pkg.version, '1.0.16');
-  assert.equal(pkg.dependencies.previewship, '^1.0.14');
-  assert.equal(serverJson.version, '1.0.16');
-  assert.equal(serverJson.packages[0].version, '1.0.16');
+  assert.equal(pkg.version, '1.1.0');
+  assert.equal(pkg.devDependencies.previewship, 'file:../cli');
+  assert.equal(serverJson.version, pkg.version);
+  assert.equal(serverJson.packages[0].version, pkg.version);
+  assert.equal(serverJson.packages[0].transport.type, 'stdio');
+  assert.equal(serverJson.remotes, undefined);
 
   const apiKeyEnv = serverJson.packages[0].environmentVariables.find((e) => e.name === 'PREVIEWSHIP_API_KEY');
   assert.ok(apiKeyEnv, 'server.json 必须保留 PREVIEWSHIP_API_KEY 声明');

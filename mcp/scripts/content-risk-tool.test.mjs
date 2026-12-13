@@ -22,6 +22,7 @@ test('MCP 工具完整返回审核失败码与结构化整改原因', async () =
           export class ApiError extends Error {}
           export const formatApiError = (error) => error.message
           export const getUsage = async () => ({})
+          export const updateProjectSlug = async () => { throw new Error('Unexpected rename') }
           const contentRisk = ${JSON.stringify(review)}
           export const deploy = async (options) => options.projectName === 'pending-fixture' ? ({ success: false, deploymentId: 108, status: 'BLOCKED',
             contentRisk: { ...contentRisk, decision: 'PASS', riskLevel: 'MEDIUM', findings: [] },

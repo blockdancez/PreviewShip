@@ -134,7 +134,7 @@ async function cmdDeploy(args: string[]): Promise<number> {
   const json = isJsonMode(args);
 
   // 解析参数
-  const deployPath = getPositionalArg(args) || '.';
+  const deployPath = getPositionalArg(args);
   const projectName = getArgValue(args, '--name') || getArgValue(args, '-n');
   const extraExcludes = getAllArgValues(args, '--exclude');
   const publicAccess = args.includes('--public');
@@ -142,6 +142,7 @@ async function cmdDeploy(args: string[]): Promise<number> {
   const requireAuth = args.includes('--require-auth');
 
   try {
+    if (args.includes('--build')) throw new Error('Run your build locally, then deploy its static output.');
     if (publicAccess && args.includes('--password')) {
       throw new Error('Use either --public or --password, not both.');
     }
@@ -463,7 +464,7 @@ ${c.bold('Usage:')}
 
 ${c.bold('Commands:')}
   login              Set your API Key
-  deploy [path]      Deploy a directory, single HTML, Markdown, or PDF file to preview
+  deploy [path]      Auto-detect static output, or deploy a directory, HTML, Markdown, PDF, JSX or TSX file
   status <id>        Check deployment status
   deployments list   List deployment history
   projects list      List projects
@@ -755,7 +756,7 @@ async function main() {
       console.log(HELP_TEXT);
       process.exit(EXIT_SUCCESS);
     }
-    console.log('1.0.14');
+    console.log('1.1.0');
     process.exit(EXIT_SUCCESS);
   }
 

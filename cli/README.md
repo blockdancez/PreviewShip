@@ -101,10 +101,13 @@ previewship login --key ps_live_xxx  # Non-interactive (CI/Agent)
 
 ### `previewship deploy [path]`
 
+With no path, the CLI selects the first output directory with a static entry, then falls back to a static working directory. For framework sources, export the site locally first. A single JSX or TSX component can import React, React DOM, Lucide React and Recharts. The bundle includes a fixed set of Tailwind utilities. Use complete class names and deploy your own static build for custom utilities or dependencies.
+
 Deploy a directory, single HTML, Markdown, or PDF file to preview.
 
 ```bash
-previewship deploy                   # Deploy current directory
+previewship deploy                   # Detect dist, build, out, then .output/public
+previewship deploy ./Chart.tsx       # Compile a single default-exported component offline
 previewship deploy ./dist            # Deploy specific directory
 previewship deploy ./report.html     # Deploy a single HTML file as index.html
 previewship deploy ./README.md       # Render Markdown and deploy it as index.html

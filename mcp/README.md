@@ -101,8 +101,10 @@ Add to `~/.codeium/windsurf/mcp_config.json`:
 
 Deploy a static website build output, single HTML, Markdown, or PDF document to a PreviewShip preview environment.
 
-**Parameters:**
-- `path` (optional) — Directory, single `.html` file, Markdown file, or PDF document to deploy. Defaults to current working directory.
+**Parameters**
+
+Choose exactly one of `path`, `htmlContent`, `markdownContent`, or `tsxContent`. The stdio server can read an explicit local static directory or HTML, Markdown, PDF, JSX or TSX file. Inline content stays in memory through packaging. Provide a stable `projectName` to update an inline project from the same working directory. Local paths and the remaining project management tools are specific to stdio. Hosted transport availability is tracked separately.
+
 - `projectName` (optional) — Display project name. Defaults to directory name. PreviewShip automatically creates a deployment-safe hosting slug.
 - `excludePatterns` (optional) — Additional glob patterns to exclude.
 - `visibility` (optional) — `PUBLIC` or `PASSWORD`, applied before the deployment becomes available. New projects default to public; existing projects keep their current access when omitted. `PASSWORD` requires `PREVIEWSHIP_API_KEY`.
@@ -183,6 +185,10 @@ Show whether a project is public or password protected.
 
 Set project access to `PUBLIC` or `PASSWORD`. `PUBLIC` clears an existing project password and makes the fixed preview URL publicly accessible again. `PASSWORD` requires a password and is a Pro capability.
 
+### `update_project_slug`
+
+Pass the owner's authorized API key, a numeric `projectId`, and the desired `slug`. The tool returns the server's project ID, slug and preview URL. A rejected rename returns a tool error.
+
 ### `list_project_versions`
 
 List retained project versions that can be used for rollback, with `page` and `size` pagination. Free and Pro accounts follow plan history limits; internal accounts can page through all history.
@@ -203,7 +209,7 @@ Use this metadata when submitting to Glama, Smithery, mcp.so, or other MCP direc
 - **Command:** `npx -y previewship-mcp`
 - **Category:** Deployment / static preview hosting / developer tools
 - **Short description:** MCP server for deploying React/Vue/Vite/Next build output, HTML, Markdown, and AI-generated static pages from coding agents to fixed PreviewShip preview URLs.
-- **Tools:** `deploy_preview`, `check_deployment`, `show_usage`, `list_projects`, `get_project`, `delete_project`, `redeploy_project_latest`, `get_project_access`, `set_project_access`, `list_project_versions`, `rollback_project_version`, `list_deployments`
+- **Tools:** `deploy_preview`, `check_deployment`, `show_usage`, `list_projects`, `get_project`, `delete_project`, `redeploy_project_latest`, `get_project_access`, `set_project_access`, `update_project_slug`, `list_project_versions`, `rollback_project_version`, `list_deployments`
 - **Best keywords:** MCP static hosting, publish HTML online, host HTML file online, HTML file hosting, upload HTML file to website, HTML to page, Netlify Drop alternative, Netlify Drop alternative for HTML file, React build deploy, Vue build deploy, Vite deploy, Next static export deploy, HTML to link, Markdown to website, AI-generated HTML preview, Claude HTML preview, Claude artifact URL, ChatGPT HTML website, Codex website preview, Cursor MCP deploy, hostmyclaudehtml, password protected preview, rollback static preview, fixed preview URL.
 - **Optional env:** `PREVIEWSHIP_API_KEY` (omit for 24h anonymous `deploy_preview`; set for persistent projects and management tools)
 
@@ -215,7 +221,7 @@ Yes, after the app is built. The agent should run the framework build command fi
 
 ### Can the MCP server publish Claude or ChatGPT HTML artifacts?
 
-Yes. Save the generated HTML as a `.html` file or write it into a project folder with `index.html`, then call `deploy_preview`.
+Yes. Call `deploy_preview` with `htmlContent`, or pass the path to an existing HTML file.
 
 ### Does PreviewShip MCP build source code?
 

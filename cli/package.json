@@ -1,6 +1,6 @@
 {
   "name": "previewship",
-  "version": "1.0.14",
+  "version": "1.1.0",
   "description": "Publish HTML, Markdown, PDF, and React/Vue/Vite/Next build output to fixed PreviewShip preview URLs from the CLI.",
   "keywords": [
     "deploy",
@@ -55,6 +55,12 @@
   "author": "PreviewShip",
   "type": "module",
   "main": "./dist/index.js",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./artifact": { "types": "./dist/artifact/index.d.ts", "browser": "./dist/artifact/browser/browser.mjs", "default": "./dist/artifact/node.mjs" },
+    "./*": "./*",
+    "./package.json": "./package.json"
+  },
   "types": "./dist/index.d.ts",
   "bin": {
     "previewship": "./bin/previewship.mjs"
@@ -64,7 +70,7 @@
     "bin"
   ],
   "scripts": {
-    "build": "tsc --emitDeclarationOnly && node esbuild.mjs",
+    "build": "tsc --emitDeclarationOnly && node esbuild.mjs && node artifact/build.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/*.test.mjs"
@@ -73,9 +79,18 @@
     "archiver": "^7.0.0"
   },
   "devDependencies": {
+    "@babel/parser": "7.28.5",
     "@types/archiver": "^6.0.0",
     "@types/node": "^20.0.0",
-    "esbuild": "^0.24.0",
+    "esbuild": "0.25.12",
+    "esbuild-wasm": "0.25.12",
+    "lucide-react": "0.553.0",
+    "postcss": "8.5.6",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-is": "19.2.3",
+    "recharts": "3.5.1",
+    "tailwindcss": "3.4.18",
     "typescript": "^5.5.0"
   },
   "engines": {

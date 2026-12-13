@@ -4,12 +4,13 @@ import {
   deploy,
   getStatus,
   getUsage,
+  updateProjectSlug,
   formatApiError,
   ApiError,
 } from 'previewship';
 
 const DEFAULT_SERVER_URL = 'https://api.previewship.com';
-const MCP_VERSION = '1.0.16';
+const MCP_VERSION = '1.1.0';
 
 type ProjectSummary = {
   id: number;
@@ -77,6 +78,7 @@ export function registerTools(server: McpServer): void {
       title: 'Deploy Preview',
       description:
         'Deploy a static website to PreviewShip preview environment and get a shareable preview URL. ' +
+        'Choose one local path, htmlContent, markdownContent, or tsxContent. ' +
         'Works with HTML/CSS/JS websites, React/Vue/Angular build outputs (dist/build directories), ' +
         'single AI-generated .html files, Markdown documents, PDF documents, static site generator outputs, and more. ' +
         'Works out of the box without PREVIEWSHIP_API_KEY via a 24-hour anonymous preview (returning previewUrl, expiresAt, and a browser claimUrl, updating the same URL in place on repeat deploys from the same path). ' +
@@ -85,7 +87,10 @@ export function registerTools(server: McpServer): void {
         path: z
           .string()
           .optional()
-          .describe('Directory path, single .html file, Markdown file, or PDF document to deploy. Defaults to current working directory. Recommend deploying build output directories (e.g. ./dist or ./build), generated HTML files (e.g. ./report.html), Markdown documents (e.g. ./README.md), or PDFs (e.g. ./report.pdf).'),
+          .describe('Directory path, single .html file, Markdown file, or PDF document to deploy. Recommend deploying build output directories (e.g. ./dist or ./build), generated HTML files (e.g. ./report.html), Markdown documents (e.g. ./README.md), or PDFs (e.g. ./report.pdf).'),
+        htmlContent: z.string().optional().describe('Inline standalone HTML.'),
+        markdownContent: z.string().optional().describe('Inline Markdown document.'),
+        tsxContent: z.string().optional().describe('Inline single React component with a default export. Fixed offline dependencies only.'),
         projectName: z
           .string()
           .optional()
@@ -110,7 +115,7 @@ export function registerTools(server: McpServer): void {
           .describe('Require PREVIEWSHIP_API_KEY and disable the 24-hour anonymous preview fallback.'),
       }),
     },
-    async ({ path, projectName, excludePatterns, visibility, password, requireAuth }) => {
+    async ({ path, htmlContent, markdownContent, tsxContent, projectName, excludePatterns, visibility, password, requireAuth }) => {
       try {
         if (visibility === 'PASSWORD' && !password) {
           throw new Error('password is required when visibility is PASSWORD.');
@@ -118,8 +123,13 @@ export function registerTools(server: McpServer): void {
         if (visibility === 'PUBLIC' && password) {
           throw new Error('Do not provide password when visibility is PUBLIC.');
         }
+        const inputs = [path, htmlContent, markdownContent, tsxContent].filter(value => value !== undefined);
+        if (inputs.length !== 1 || !inputs[0]?.trim()) throw new Error('Choose exactly one nonempty path, htmlContent, markdownContent, or tsxContent.');
+        const inline = htmlContent !== undefined ? {format:'html' as const, source:htmlContent}
+          : markdownContent !== undefined ? {format:'markdown' as const, source:markdownContent}
+          : tsxContent !== undefined ? {format:'tsx' as const, source:tsxContent} : undefined;
         const result = await deploy({
-          path: path || undefined,
+          path, inline,
           projectName: projectName || undefined,
           excludePatterns: excludePatterns || undefined,
           source: 'MCP',
@@ -201,6 +211,8 @@ export function registerTools(server: McpServer): void {
             success: false,
             deploymentId: result.deploymentId,
             status: result.status,
+            ...(['QUEUED','BUILDING'].includes(result.status || '') || result.error?.code === 'DEPLOYMENT_STATUS_UNCONFIRMED'
+              ? {statusHandle:{deploymentId:result.deploymentId}} : {}),
             ...(result.isGuest ? { isGuest: true } : {}),
             ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}),
             ...(result.claimUrl ? { claimUrl: result.claimUrl } : {}),
@@ -222,6 +234,24 @@ export function registerTools(server: McpServer): void {
       }
     },
   );
+
+  // 改名沿用 API Key 的所有者鉴权，保留服务端保留字、冲突及到期规则。
+  server.registerTool('update_project_slug', {
+    title:'Update Project Slug',
+    description:'Rename the fixed preview URL of a project you own. Requires an authorized API key.',
+    inputSchema:z.object({ projectId:z.number().int().positive(), slug:z.string().min(1).max(100) })
+  }, async ({projectId, slug}) => {
+    try {
+      const result = await updateProjectSlug(projectId, slug);
+      return {content:[{type:'text',text:JSON.stringify(result)}], structuredContent:{...result}};
+    } catch (error) {
+      if (error instanceof ApiError) {
+        return {isError:true, content:[{type:'text', text:error.message}],
+          structuredContent:{error:{code:error.code, status:error.status}}};
+      }
+      return errorResult(error);
+    }
+  });
 
   // Tool 2: check_deployment
   server.registerTool(
