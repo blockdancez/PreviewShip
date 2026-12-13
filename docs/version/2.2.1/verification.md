@@ -2,12 +2,12 @@
 
 基线为 `fe83b5403f8557464632effe6f9cd51194edf65f`。本次复核的包源码和锁文件来自该提交。工作流每次运行都会把事件提交 SHA、工具和制品的 SHA-512 写入同一次运行的清单。
 
-| tarball | 本机实际装包制品的 SHA-512（十六进制） |
+| tarball | 本机 Node 22.16.0 实际装包制品的 SHA-512（十六进制） |
 | --- | --- |
-| `previewship-1.1.0.tgz` | `7d6fe80d8cf350c1aaf1411e7a65695c436d4c6c69c88898fc7b6c8f63a11f385bdf2b76986e411e677793956001c66c70761a93a2b7c2e96addcb92ef2e0b35` |
-| `previewship-mcp-1.1.0.tgz` | `70b8116ab55d89340eb6e4aafa365cbebe114aac7d82e2494192ce6006c78937683925b051409773fdc2739bf0389c41bff70ad3e0d3d868bf1bca2c8eb59bf8` |
+| `previewship-1.1.0.tgz` | `b150cae58825953e98cde0961fe8a4dd2f307ced21eda57de4983daec802f614ee13474acc52d7572339383dcc0afff8a3270d4c8caf8f782974070e74d42d43` |
+| `previewship-mcp-1.1.0.tgz` | `b5cf1970b8c8417a3d6416809de3cb2f4b45d108e75cf56f93a4f181a53592141d04ecd4547ec326c70dec889252897520e5627f526b67bd45f9e970b2a533d0` |
 
-本机用 Node 22.23.4、npm 11.5.1 依次执行两个包的 `npm ci`、`npm run typecheck`、`npm run build`、`npm test`、`npm pack --json`。以离线依赖缓存构建，CLI 先于 MCP，以便 MCP 取得同次编译的转换器。检查实际归档中的名称、版本、入口、转换器清单、文件路径和常见凭据标记。
+本机用 与 workflow 一致的 Node 22.16.0、npm 11.5.1 依次执行两个包的 `npm ci`、`npm run typecheck`、`npm run build`、`npm test`、`npm pack --json`。以离线依赖缓存构建，CLI 先于 MCP，以便 MCP 取得同次编译的转换器。检查实际归档中的名称、版本、入口、转换器清单、文件路径和常见凭据标记。
 
 在空目录安装上述两个归档后运行 `python3 mcp/scripts/verify-installed.py <安装目录>/node_modules/.bin`。实测覆盖 CLI、stdio MCP、ZIP、JSX/TSX、游客查询和项目改名响应。Node 22.16.0 / npm 11.5.1 另在断网容器内完成两个归档的 publish dry-run。
 
