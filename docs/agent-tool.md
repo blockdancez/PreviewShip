@@ -117,6 +117,7 @@ $ previewship login --key ps_live_xxx --json
 选项:
   -n, --name <name>   项目名称（默认为目录名）
   --exclude <pattern>  额外排除模式（可多次使用）
+  --require-auth      强制要求已配置 PREVIEWSHIP_API_KEY（未读取到凭据直接报错，禁用 24h 匿名游客部署降级，推荐自动化/CI/Agent 场景始终开启）
   --json              JSON 格式输出
   --no-clipboard      不复制到剪贴板
   -h, --help          显示帮助
@@ -213,17 +214,35 @@ $ previewship status 42
   -h, --help          显示帮助
 ```
 
-**人类模式输出：**
+**人类模式输出（普通客户）：**
 ```
 $ previewship usage
-今日部署: 3/5 (剩余 2 次)
-本月部署: 12/20 (剩余 8 次)
+Daily deploys:   3/5 (2 remaining)
+Monthly deploys: 12/20 (8 remaining)
+Projects:        1/1 (limit reached)
 ```
 
-**JSON 模式输出：**
+**人类模式输出（内部账号，`businessLimitsApplied: false`）：**
+```
+$ previewship usage
+Business deployment limits: not applied (Unlimited)
+Projects:                   5039 (Unlimited)
+Upload safety limit:        100 MiB
+Concurrent build safety:    0/3
+```
+
+**JSON 模式输出（普通客户）：**
 ```json
 {
   "success": true,
+  "accountType": "CUSTOMER",
+  "plan": "FREE",
+  "subscriptionPlan": "FREE",
+  "subscriptionStatus": "FREE",
+  "paidThrough": null,
+  "autoRenews": false,
+  "businessLimitsApplied": true,
+  "maxUploadMb": 15,
   "daily": {
     "used": 3,
     "limit": 5,
@@ -233,9 +252,66 @@ $ previewship usage
     "used": 12,
     "limit": 20,
     "resetAt": "2026-04-01T00:00:00Z"
+  },
+  "monthlyUpload": {
+    "usedMb": 1,
+    "limitMb": 200,
+    "resetAt": "2026-04-01T00:00:00Z"
+  },
+  "concurrentBuilds": {
+    "current": 0,
+    "limit": 1
+  },
+  "projects": {
+    "used": 1,
+    "limit": 1
   }
 }
 ```
+
+**JSON 模式输出（内部账号，商业限额为显式 `null`，技术保护上限保持数值）：**
+```json
+{
+  "success": true,
+  "accountType": "INTERNAL",
+  "plan": "INTERNAL",
+  "subscriptionPlan": null,
+  "subscriptionStatus": null,
+  "paidThrough": null,
+  "autoRenews": false,
+  "businessLimitsApplied": false,
+  "maxUploadMb": 100,
+  "daily": {
+    "used": 0,
+    "limit": null,
+    "resetAt": "2026-03-24T00:00:00Z"
+  },
+  "monthly": {
+    "used": 0,
+    "limit": null,
+    "resetAt": "2026-04-01T00:00:00Z"
+  },
+  "monthlyUpload": {
+    "usedMb": 0,
+    "limitMb": null,
+    "resetAt": "2026-04-01T00:00:00Z"
+  },
+  "concurrentBuilds": {
+    "current": 0,
+    "limit": 3
+  },
+  "projects": {
+    "used": 5039,
+    "limit": null
+  }
+}
+```
+
+> **商业配额豁免判断与兼容说明：**
+> - 任何调用方（CLI / MCP / 自定义 Agent 脚本）解析用量时必须**优先判断 `businessLimitsApplied === false`**；
+> - 需同时兼容旧版内部响应（`businessLimitsApplied: false` + 占位数值）与 2.2.2 新版响应（`businessLimitsApplied: false` + 四项商业上限 `projects.limit` / `daily.limit` / `monthly.limit` / `monthlyUpload.limitMb` 显式返回 `null`）；
+> - 严禁对 `null` 做算术比较（如 `used >= limit`、`limit - used`），严禁将 `null` 当作 `0` 或满额/升级/换 Key 理由，也不得在缺少 `businessLimitsApplied` 字段时自授内部资格；
+> - 内部账号不消费商业日/月计数器，真实技术保护上限仍以 `maxUploadMb`（如 `100 MiB`）与 `concurrentBuilds`（如 `3`）为准，部署成败以实际 `POST /v1/deployments` 服务端响应为准。
 
 ---
 
@@ -294,10 +370,13 @@ Agent 调用 CLI 时，删除和回滚必须显式传 `--confirm <project-name>`
 
 | 环境变量 | 说明 | 优先级 |
 |---------|------|--------|
-| `PREVIEWSHIP_API_KEY` | API Key | 高于配置文件 |
+| `PREVIEWSHIP_API_KEY` | 官方 CLI 唯一自动读取的 API Key 环境变量（第三方自定义环境变量不会被 CLI 自动读取，需自行显式映射为 `PREVIEWSHIP_API_KEY` 或执行 `previewship login`） | 高于配置文件 |
 | `PREVIEWSHIP_SERVER_URL` | 服务器地址 | 高于配置文件 |
 | `NO_COLOR` | 禁用彩色输出 | 标准 |
 | `CI` | CI 环境标识（自动启用 --json） | 标准 |
+
+> **自动化与 CI 认证防误降级建议：**
+> 官方 CLI 只读取 `PREVIEWSHIP_API_KEY`（及 `~/.previewship/config.json`），**不会**自动读取其他第三方自定义环境变量。在脚本、CI 或 Agent 自动化发布场景，**强烈建议始终传入 `--require-auth`**（MCP 传 `requireAuth: true`），确保未正确注入 `PREVIEWSHIP_API_KEY` 时立即失败，避免静默降级为 24 小时匿名游客部署。
 
 ### 1.4 退出码
 
@@ -740,11 +819,19 @@ zip: (binary zip data)
 
 #### GET /v1/usage
 
-查询配额使用情况。
+查询配额使用情况与商业限额策略。
 
-**成功响应（200）：**
+**成功响应（200，普通客户 `accountType: "CUSTOMER"`）：**
 ```json
 {
+  "accountType": "CUSTOMER",
+  "plan": "FREE",
+  "subscriptionPlan": "FREE",
+  "subscriptionStatus": "FREE",
+  "paidThrough": null,
+  "autoRenews": false,
+  "businessLimitsApplied": true,
+  "maxUploadMb": 15,
   "daily": {
     "used": 3,
     "limit": 5,
@@ -754,9 +841,65 @@ zip: (binary zip data)
     "used": 12,
     "limit": 20,
     "resetAt": "2026-04-01T00:00:00Z"
+  },
+  "monthlyUpload": {
+    "usedMb": 1,
+    "limitMb": 200,
+    "resetAt": "2026-04-01T00:00:00Z"
+  },
+  "concurrentBuilds": {
+    "current": 0,
+    "limit": 1
+  },
+  "projects": {
+    "used": 1,
+    "limit": 1
   }
 }
 ```
+
+**成功响应（200，内部账号 `accountType: "INTERNAL"`）：**
+```json
+{
+  "accountType": "INTERNAL",
+  "plan": "INTERNAL",
+  "subscriptionPlan": null,
+  "subscriptionStatus": null,
+  "paidThrough": null,
+  "autoRenews": false,
+  "businessLimitsApplied": false,
+  "maxUploadMb": 100,
+  "daily": {
+    "used": 0,
+    "limit": null,
+    "resetAt": "2026-03-24T00:00:00Z"
+  },
+  "monthly": {
+    "used": 0,
+    "limit": null,
+    "resetAt": "2026-04-01T00:00:00Z"
+  },
+  "monthlyUpload": {
+    "usedMb": 0,
+    "limitMb": null,
+    "resetAt": "2026-04-01T00:00:00Z"
+  },
+  "concurrentBuilds": {
+    "current": 0,
+    "limit": 3
+  },
+  "projects": {
+    "used": 5039,
+    "limit": null
+  }
+}
+```
+
+**调用方解析契约（强制）：**
+- 优先判断 `businessLimitsApplied === false`（同时兼容旧版 `false + 占位数字` 与新版 `false + null`）；
+- 四项商业上限（`projects.limit`、`daily.limit`、`monthly.limit`、`monthlyUpload.limitMb`）为 `null` 时表示无商业限制，严禁做 `null` 算术或将 `null` 当作 `0`；
+- 缺少 `businessLimitsApplied` 字段时不得自授内部资格；
+- 技术保护上限（`maxUploadMb`、`concurrentBuilds`）仍为数字并持续生效；部署结果以实际 `POST /v1/deployments` 服务端返回为准。
 
 ### 3.3 项目管理端点
 

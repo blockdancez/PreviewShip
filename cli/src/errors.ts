@@ -1,5 +1,18 @@
 import { ApiError } from './types.js';
 
+/** 明确属于商业配额超限的后端错误码集合；仅命中这些错误码时才附加升级引导，绝不按 403 状态码盲目追加。 */
+const COMMERCIAL_QUOTA_ERROR_CODES = new Set([
+  'DAILY_QUOTA_EXCEEDED',
+  'MONTHLY_QUOTA_EXCEEDED',
+  'MONTHLY_UPLOAD_EXCEEDED',
+  'MAX_PROJECTS_EXCEEDED',
+  'MAX_ACTIVE_PREVIEWS_EXCEEDED',
+]);
+
+function isPositiveLimit(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
 /**
  * 错误码 → 用户友好提示
  */
@@ -10,8 +23,8 @@ const ERROR_MESSAGES: Record<string, (details?: Record<string, unknown>, rawMess
   MONTHLY_UPLOAD_EXCEEDED: () => 'Monthly upload limit reached. Resets next month.',
   MAX_PROJECTS_EXCEEDED: (d) => `Project limit reached (${d?.limit ?? '?'}). Upgrade to Pro or delete an existing project.`,
   ZIP_TOO_LARGE: (d, raw) =>
-    d?.limit !== undefined
-      ? `File too large. Current plan limit is ${d.limit}MB. Check your exclude patterns.`
+    isPositiveLimit(d?.limit)
+      ? `File too large. Upload limit is ${d.limit}MB. Check your exclude patterns.`
       : (raw || 'File too large. Check your exclude patterns or reduce archive size.'),
   RATE_LIMITED: (d, raw) => {
     const base = raw || 'Too many requests. Please try again later.';
@@ -38,8 +51,8 @@ export function formatApiError(err: ApiError): string {
   const formatter = ERROR_MESSAGES[err.code];
   const msg = formatter ? formatter(err.details, err.message) : err.message;
 
-  // 配额类错误附加升级链接
-  if (err.status === 402 || err.status === 403) {
+  // 仅明确商业配额超限码附加升级链接；403 ACCOUNT_BLOCKED 等非商业拒绝保留原服务端文案，不误导升级。
+  if (COMMERCIAL_QUOTA_ERROR_CODES.has(err.code)) {
     return `${msg}\nUpgrade to Pro: ${BILLING_URL}`;
   }
 

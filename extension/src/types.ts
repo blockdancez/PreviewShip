@@ -45,17 +45,38 @@ export interface ContentRiskReview {
   notificationStatus: 'PENDING' | 'ACCEPTED' | 'RETRYING' | 'SKIPPED_NO_RECIPIENT' | 'SKIPPED' | 'SUPERSEDED';
 }
 
-// 用量信息
+// 用量信息（2.2.2 内部账号商业上限显式返回 null）
 export interface QuotaInfo {
   used: number;
-  limit: number;
+  limit: number | null;
   resetAt: string;
 }
 
-// GET /v1/usage 响应
+// GET /v1/usage 响应（兼容旧版商业占位数值与 2.2.2 内部账号显式 null 商业限额）
 export interface UsageResponse {
+  accountType?: 'CUSTOMER' | 'INTERNAL';
+  plan?: string;
+  subscriptionPlan?: 'FREE' | 'PRO_MONTHLY' | 'PRO_YEARLY' | null;
+  subscriptionStatus?: 'FREE' | 'ACTIVE' | 'PAST_DUE' | 'CANCELED' | null;
+  paidThrough?: string | null;
+  autoRenews?: boolean;
+  businessLimitsApplied?: boolean;
+  maxUploadMb?: number;
   daily: QuotaInfo;
   monthly: QuotaInfo;
+  monthlyUpload?: {
+    usedMb: number;
+    limitMb: number | null;
+    resetAt: string;
+  };
+  concurrentBuilds?: {
+    current: number;
+    limit: number;
+  };
+  projects?: {
+    used: number;
+    limit: number | null;
+  };
 }
 
 // 后端错误响应

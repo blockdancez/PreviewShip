@@ -30,6 +30,7 @@ export { packDirectory, DEFAULT_EXCLUDE_PATTERNS } from './zipper.js';
 export { ApiClient } from './api-client.js';
 export { ApiError } from './types.js';
 export { formatApiError, formatErrorJson } from './errors.js';
+export { formatUsageOutput } from './usage-format.js';
 export type {
   DeployOptions,
   DeployResult,

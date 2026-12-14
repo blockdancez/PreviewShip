@@ -21,6 +21,7 @@ test('MCP 工具完整返回审核失败码与结构化整改原因', async () =
         builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `
           export class ApiError extends Error {}
           export const formatApiError = (error) => error.message
+          export const formatUsageOutput = () => ''
           export const getUsage = async () => ({})
           export const updateProjectSlug = async () => { throw new Error('Unexpected rename') }
           const contentRisk = ${JSON.stringify(review)}

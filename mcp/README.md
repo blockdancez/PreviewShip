@@ -159,7 +159,7 @@ Check deployment status.
 
 ### `show_usage`
 
-Show remaining deployment quota.
+Show deployment quota and account policy (`GET /v1/usage`). For internal accounts (`businessLimitsApplied: false`), commercial limits (`projects.limit`, `daily.limit`, `monthly.limit`, `monthlyUpload.limitMb`) are `null` (unlimited) while technical protections (`maxUploadMb`, `concurrentBuilds`) remain numeric. Pass `requireAuth: true` on `deploy_preview` in automated workflows to fail fast if `PREVIEWSHIP_API_KEY` is not configured.
 
 ### `list_projects`
 

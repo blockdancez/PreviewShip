@@ -4,6 +4,7 @@ import { StatusBar } from './status-bar';
 import { ApiError } from './types';
 import { showApiError } from './errors';
 import { executeDeploy } from './deploy';
+import { formatUsageMessage } from './usage-format';
 
 /** 通用错误处理：所有命令共用 */
 function handleError(err: unknown): void {
@@ -118,9 +119,7 @@ export function activate(context: vscode.ExtensionContext) {
         const serverUrl = getServerUrl();
         console.log(`[PreviewShip] Fetching usage: ${serverUrl}/v1/usage`);
         const usage = await apiClient.getUsage();
-        vscode.window.showInformationMessage(
-          `Today: ${usage.daily.used}/${usage.daily.limit} | This month: ${usage.monthly.used}/${usage.monthly.limit}`,
-        );
+        vscode.window.showInformationMessage(formatUsageMessage(usage));
       } catch (err) {
         handleError(err);
       }

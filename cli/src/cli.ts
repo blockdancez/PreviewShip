@@ -18,6 +18,7 @@ import { saveConfig, loadConfig, getApiKey, getConfigPath } from './config.js';
 import { ApiError } from './types.js';
 import type { DeploymentListItem, ProjectAccessResponse, ProjectItem, ProjectVersion } from './types.js';
 import { formatApiError, formatErrorJson } from './errors.js';
+import { formatUsageOutput } from './usage-format.js';
 import { contentCheckFailureMessage, formatContentRisk } from './content-risk.js';
 
 // 退出码
@@ -279,19 +280,8 @@ async function cmdUsage(args: string[]): Promise<number> {
     const usage = await getUsage();
     if (json) {
       console.log(JSON.stringify({ success: true, ...usage }, null, 2));
-    } else if (usage.businessLimitsApplied === false) {
-      console.log('Business deployment limits: not applied');
-      if (usage.maxUploadMb) {
-        console.log(`Upload safety limit:        ${usage.maxUploadMb} MB`);
-      }
-      if (usage.concurrentBuilds) {
-        console.log(`Concurrent build safety:    ${usage.concurrentBuilds.current}/${usage.concurrentBuilds.limit}`);
-      }
     } else {
-      const d = usage.daily;
-      const m = usage.monthly;
-      console.log(`Daily deploys:   ${d.used}/${d.limit} (${d.limit - d.used} remaining)`);
-      console.log(`Monthly deploys: ${m.used}/${m.limit} (${m.limit - m.used} remaining)`);
+      console.log(formatUsageOutput(usage));
     }
     return EXIT_SUCCESS;
   } catch (err) {

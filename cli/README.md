@@ -210,12 +210,14 @@ previewship projects delete 42 --confirm my-project
 
 ### `previewship usage`
 
-Show quota usage.
+Show quota usage and account policy (`GET /v1/usage`).
 
 ```bash
 previewship usage
 previewship usage --json
 ```
+
+When `businessLimitsApplied` is `false` (internal accounts), commercial limits (`projects.limit`, `daily.limit`, `monthly.limit`, `monthlyUpload.limitMb`) are `null` (unlimited) and only technical safety protections (`maxUploadMb`, `concurrentBuilds`) apply. Automated scripts should check `businessLimitsApplied === false` first, tolerate both legacy numeric placeholders and explicit `null`, and pass `--require-auth` on `previewship deploy` to ensure `PREVIEWSHIP_API_KEY` is loaded rather than falling back to a 24h anonymous deploy.
 
 ### `previewship whoami`
 

@@ -6,6 +6,7 @@ import {
   getUsage,
   updateProjectSlug,
   formatApiError,
+  formatUsageOutput,
   ApiError,
 } from 'previewship';
 
@@ -306,37 +307,11 @@ export function registerTools(server: McpServer): void {
     async () => {
       try {
         const usage = await getUsage();
-        const policyUsage = usage as typeof usage & {
-          businessLimitsApplied?: boolean;
-          maxUploadMb?: number;
-          concurrentBuilds?: { current: number; limit: number };
-        };
-        if (policyUsage.businessLimitsApplied === false) {
-          return textResult([
-            'PreviewShip Internal Deployment Safety:',
-            '',
-            'Business deployment limits: not applied',
-            policyUsage.maxUploadMb ? `Upload safety limit: ${policyUsage.maxUploadMb} MB` : null,
-            policyUsage.concurrentBuilds
-              ? `Concurrent build safety: ${policyUsage.concurrentBuilds.current}/${policyUsage.concurrentBuilds.limit}`
-              : null,
-          ].filter(Boolean).join('\n'));
-        }
-        const d = usage.daily;
-        const m = usage.monthly;
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: [
-                'PreviewShip Quota Usage:',
-                '',
-                `Daily deploys:   ${d.used}/${d.limit} (${d.limit - d.used} remaining)`,
-                `Monthly deploys: ${m.used}/${m.limit} (${m.limit - m.used} remaining)`,
-              ].join('\n'),
-            },
-          ],
-        };
+        // 复用 CLI 共享格式化结果并保留 MCP 原有标题，避免两处维护限额算法。
+        const header = usage.businessLimitsApplied === false
+          ? 'PreviewShip Internal Deployment Safety:'
+          : 'PreviewShip Quota Usage:';
+        return textResult(`${header}\n\n${formatUsageOutput(usage)}`);
       } catch (err) {
         return {
           content: [{ type: 'text' as const, text: formatError(err) }],
