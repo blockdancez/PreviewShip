@@ -4,7 +4,7 @@
 
 PreviewShip MCP gives Claude Code, Cursor, Windsurf, Codex-compatible workflows, and any MCP-compatible client a native way to publish browser-ready frontend artifacts. Agents can deploy a React/Vue/Vite/Next static build, upload HTML, publish Markdown or PDF, share AI-generated HTML, or return a QA/client review link without asking the user to open a hosting dashboard.
 
-No API key yet? `deploy_preview` works out of the box without `PREVIEWSHIP_API_KEY` — it publishes a 24-hour anonymous preview, updates the same URL in place on repeat deploys from the same path, and returns a browser `claimUrl` (`https://previewship.com/try#claim=...`) so the user can claim and keep the project. Configure `PREVIEWSHIP_API_KEY` for persistent projects, project management tools, and Pro password protection.
+No API key yet? `deploy_preview` works out of the box without `PREVIEWSHIP_API_KEY` — it publishes a 24-hour anonymous preview, updates the same URL in place on repeat deploys from the same path, and returns a browser `claimUrl` (`https://previewship.com/try#claim=...`) plus an interactive **MCP Apps** `ui://previewship/deploy-card` offline-QR & claim card (`text/html;profile=mcp-app`). Run `npx previewship login` (Browser PKCE OAuth) or configure `PREVIEWSHIP_API_KEY` for persistent projects, project management tools, and Pro password protection.
 
 ## What This MCP Server Does
 

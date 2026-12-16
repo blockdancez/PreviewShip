@@ -4,11 +4,11 @@ description: Export Claude Code JSONL conversations into high-fidelity HTML page
 license: MIT
 metadata:
   author: PreviewShip
-  version: "1.0.0"
+  version: "1.1.0"
   repository: https://github.com/blockdancez/PreviewShip
   docs: https://previewship.com/docs/share-claude-code-chat
-  install: npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex -g --yes
-  installLocal: npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex --yes
+  install: npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code -g --yes
+  installLocal: npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code --yes
 ---
 
 # Share Claude Code Chat
@@ -71,20 +71,22 @@ python3 -m http.server 4174 --directory /tmp/claude-code-chat-share
 
 Check that the page is not blank, message order is correct, Markdown/code blocks render cleanly, and no secrets or raw tool output are present.
 
-### 4. Ensure PreviewShip CLI is available and authenticated
+### 4. Ensure PreviewShip CLI is available (Zero-Key 24h Guest or Browser Login)
 
 ```bash
 command -v previewship || command -v npx
 previewship whoami || npx -y previewship whoami
 ```
 
-If not authenticated, stop and ask the user to log in:
+**No API Key is required to deploy**: when not signed in, `npx -y previewship deploy` automatically publishes a 24-hour guest preview and returns a browser `Claim URL` (`https://previewship.com/try#claim=...`).
 
-```text
-请前往 https://previewship.com 登录，创建 API Key，然后运行：
-npx previewship login --key ps_live_YOUR_KEY
-（或 export PREVIEWSHIP_API_KEY=ps_live_YOUR_KEY）
+To keep projects permanently or claim active guest previews in one click via Browser PKCE OAuth, run:
+
+```bash
+npx previewship login
 ```
+
+(`npx previewship login --key ps_live_YOUR_KEY` and `PREVIEWSHIP_API_KEY` remain supported for CI/automation.)
 
 ### 5. Choose a deployment name
 
@@ -104,7 +106,7 @@ previewship deploy /tmp/claude-code-chat-share/index.html -n "$PROJECT_NAME" --j
 npx -y previewship deploy /tmp/claude-code-chat-share/index.html -n "$PROJECT_NAME" --json
 ```
 
-Return the public `previewUrl`, the local HTML path, and any fidelity limitations.
+Return the public `previewUrl`, the local HTML path, and any fidelity limitations. **If `isGuest` is `true`, you MUST also include the exact `claimUrl` verbatim** (do not omit or strip `#claim=...`) and tell the user they can open the Claim URL or run `npx previewship login` to keep it permanently.
 
 ## What the Renderer Parses
 

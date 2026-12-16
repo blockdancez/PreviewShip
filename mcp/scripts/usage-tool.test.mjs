@@ -34,6 +34,8 @@ test('MCP show_usage 覆盖新内部 false+null、旧内部 false+数字、客�
               export const deploy = async () => ({ success: false });
               export const getStatus = async () => ({});
               export const updateProjectSlug = async () => ({});
+              export const getServerUrl = () => 'https://api.previewship.com';
+              export const resolveAuthCredential = () => undefined;
               export const getUsage = async () => {
                 if (globalThis.__MCP_USAGE_ERROR__) {
                   const e = globalThis.__MCP_USAGE_ERROR__;

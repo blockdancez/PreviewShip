@@ -1,0 +1,40 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "previewship",
+  "displayName": "PreviewShip",
+  "version": "1.2.0",
+  "description": "Deploy static frontend builds, single React .tsx components, HTML, Markdown, PDFs, Worktree Arenas, and sanitized Antigravity sessions to live PreviewShip URLs with offline-QR MCP Apps cards.",
+  "author": {
+    "name": "PreviewShip",
+    "email": "previewship@metainnovation.site",
+    "url": "https://previewship.com"
+  },
+  "homepage": "https://previewship.com/docs",
+  "repository": "https://github.com/blockdancez/PreviewShip",
+  "license": "MIT",
+  "keywords": [
+    "previewship",
+    "antigravity",
+    "deploy",
+    "preview",
+    "worktree-arena",
+    "mcp",
+    "mcp-apps",
+    "static-hosting",
+    "session-sharing"
+  ],
+  "category": [
+    "Developer Tools",
+    "Deployment"
+  ],
+  "mcpServers": "./mcp_config.json",
+  "skills": [
+    "./skills/previewship",
+    "./skills/share-antigravity-session"
+  ],
+  "suggestedPrompts": [
+    "Build this app and deploy the dist folder to PreviewShip",
+    "Compare my parallel agent worktrees side-by-side using PreviewShip Arena",
+    "Share this Antigravity session and plan.md as a sanitized PreviewShip link"
+  ]
+}

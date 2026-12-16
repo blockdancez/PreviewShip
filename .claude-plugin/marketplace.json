@@ -1,7 +1,7 @@
 {
   "name": "previewship",
   "displayName": "PreviewShip",
-  "description": "PreviewShip plugins for sharing AI coding agent conversations and deploying browser-ready preview artifacts.",
+  "description": "PreviewShip plugins for deploying browser-ready preview artifacts, comparing parallel worktrees, and sharing sanitized AI coding agent sessions.",
   "owner": {
     "name": "PreviewShip",
     "email": "previewship@metainnovation.site"
@@ -10,11 +10,63 @@
   "homepage": "https://previewship.com",
   "plugins": [
     {
+      "name": "previewship",
+      "displayName": "PreviewShip Universal Deploy & Worktree Arena",
+      "source": "./skills/previewship",
+      "description": "Deploy static build folders, single .tsx/.html/.md/.pdf files, multi-worktree previews (--worktree), Worktree Arena side-by-side comparisons, and GitHub PR preview comments with zero-key 24h guest mode.",
+      "version": "1.2.0",
+      "author": {
+        "name": "PreviewShip",
+        "email": "previewship@metainnovation.site"
+      },
+      "homepage": "https://previewship.com/docs",
+      "repository": "https://github.com/blockdancez/PreviewShip",
+      "license": "MIT",
+      "keywords": [
+        "previewship",
+        "deploy",
+        "preview",
+        "worktree",
+        "arena",
+        "ade",
+        "antigravity",
+        "orca",
+        "t3code",
+        "claude-code",
+        "codex",
+        "cursor"
+      ],
+      "category": "deployment"
+    },
+    {
+      "name": "previewship-antigravity-session-sharing",
+      "displayName": "PreviewShip Antigravity Session Sharing",
+      "source": "./skills/share-antigravity-session",
+      "description": "Export Google Antigravity sessions (Markdown Artifacts such as plan.md/walkthrough.md plus visible transcript turns) into sanitized, self-contained HTML pages on PreviewShip.",
+      "version": "1.0.0",
+      "author": {
+        "name": "PreviewShip",
+        "email": "previewship@metainnovation.site"
+      },
+      "homepage": "https://previewship.com/guides/deploy-previews-from-antigravity",
+      "repository": "https://github.com/blockdancez/PreviewShip",
+      "license": "MIT",
+      "keywords": [
+        "previewship",
+        "antigravity",
+        "agent-skills",
+        "session-sharing",
+        "artifacts",
+        "walkthrough"
+      ],
+      "category": "productivity"
+    },
+    {
       "name": "previewship-claude-code-chat-sharing",
       "displayName": "PreviewShip Claude Code Chat Sharing",
       "source": "./skills/share-claude-code-chat",
       "description": "Share Claude Code conversations as high-fidelity PreviewShip pages with safe tool timelines.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": {
         "name": "PreviewShip",
         "email": "previewship@metainnovation.site"
@@ -28,6 +80,28 @@
         "agent-skills",
         "chat-export",
         "tool-timeline",
+        "transcript-sharing"
+      ],
+      "category": "productivity"
+    },
+    {
+      "name": "previewship-codex-chat-sharing",
+      "displayName": "PreviewShip Codex Chat Sharing",
+      "source": "./skills/share-codex-chat",
+      "description": "Export Codex desktop conversations into high-fidelity, sanitized PreviewShip HTML pages.",
+      "version": "2.1.0",
+      "author": {
+        "name": "PreviewShip",
+        "email": "previewship@metainnovation.site"
+      },
+      "homepage": "https://previewship.com/docs/share-codex-chat",
+      "repository": "https://github.com/blockdancez/PreviewShip",
+      "license": "MIT",
+      "keywords": [
+        "previewship",
+        "codex",
+        "agent-skills",
+        "chat-export",
         "transcript-sharing"
       ],
       "category": "productivity"

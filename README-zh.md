@@ -15,10 +15,10 @@ PreviewShip 不是源码构建平台。React、Vue、Vite、Next、Astro、Svelt
 ## 核心能力
 
 - **VS Code / Cursor 扩展**：一键打包 workspace → 上传 → 部署 → 拿到预览链接
-- **CLI**（`npx previewship deploy`）：终端一行命令部署，`--json` 输出适配 AI 智能体和 CI 管道
-- **MCP Server**（`previewship-mcp`）：让 Claude Code、Cursor、Windsurf 等 AI 编程智能体通过 MCP 协议原生调用部署
+- **CLI**（`npx previewship deploy`）：免 Key 24h 秒发、`npx previewship login` 浏览器 PKCE 一键登录自动认领、`--worktree` 分支隔离命名、`--gh-pr` PR 回帖与 `previewship arena` 多分支赛马对比
+- **MCP Server**（`previewship-mcp` / `https://api.previewship.com/mcp`）：支持 MCP Apps `ui://previewship/deploy-card` 离线扫码与认领卡片，适配 Antigravity、Orca、T3Code、Claude Code、Cursor、Windsurf 等智能体
 - **CLI/MCP 项目管理**：支持项目列表、删除项目、公开/密码访问切换、版本历史、回滚、过期链接重新部署和部署记录查询
-- **Agent Skills**（`npx skills add ...`）：让 Codex 安装 `share-codex-chat` 或 `share-claude-code-chat` 后，把 Codex / Claude Code 会话导出成高保真 HTML 并部署分享
+- **Agent Skills 与原生插件**（`npx skills add ...` / `plugins/previewship/`）：提供跨 ADE 通用 `previewship` 技能、Antigravity 原生插件包，以及 `share-antigravity-session`、`share-codex-chat`、`share-claude-code-chat` 脱敏会话分享技能
 - **Web 控制台**：拖拽上传 zip 部署、管理 API Keys、查看用量与部署历史、订阅 Pro
 - **后端 API**：鉴权、配额控制（日/月）、并发限制、Stripe 订阅同步
 - **异步 Worker**：Redis Streams 队列消费、Vercel API 调用、并发信号量
@@ -28,9 +28,9 @@ PreviewShip 不是源码构建平台。React、Vue、Vite、Next、Astro、Svelt
 | 方式 | 命令 / 操作 | 适用场景 |
 |------|------------|---------|
 | VS Code / Cursor 扩展 | 命令面板 → `PreviewShip: Deploy` | 编辑器内一键部署构建目录或 HTML/Markdown/PDF |
-| CLI | `npx previewship deploy ./dist` | 终端、脚本、CI/CD、前端构建产物 |
-| MCP Server | AI 对话中说“先构建，再把 dist 部署到 PreviewShip” | Claude Code / Cursor / Windsurf |
-| Agent Skill | `$share-codex-chat` / `$share-claude-code-chat` | 将 Codex 或 Claude Code 会话发布成可分享的高保真聊天页 |
+| CLI | `npx previewship deploy ./dist`、`--worktree --gh-pr`、`previewship arena` | 免 Key 24h 预览、多 Worktree 赛马对比、PR 回帖、浏览器 PKCE 登录认领 |
+| MCP Server | `https://api.previewship.com/mcp` 或 `npx -y previewship-mcp` | Google Antigravity / Orca / T3Code / Claude Code / Cursor / Windsurf（支持 `ui://` 离线扫码卡） |
+| Agent Skill | `previewship`、`share-antigravity-session`、`share-codex-chat`、`share-claude-code-chat` | 通用 ADE 一键部署与脱敏会话/Artifact 分享 |
 | 控制台上传 | 拖拽 zip 到网页 | 零工具依赖 |
 
 ## 支持的输入
@@ -78,7 +78,7 @@ PDF 入口选择会保持现有站点行为：HTML 优先于 Markdown，Markdown
 | 构建日志可见 | 7 天 | 30 天 | 180 天 |
 | API Key | 1 个 | 1 个 | 1 个 |
 
-Free 默认启用；Pro 仅在 Stripe subscription `active` 时提供新的商业权益。现有网站在已付账期结束后还有 3 天托管宽限；有效订阅续费后自动延长，无需重新部署。不提供 trial。Stripe Price 保留原价 $9/月、$84/年，Checkout 自动应用符合条件的优惠：默认新用户 10% off forever；BR/PT 葡语投放与流失/犹豫触发场景使用限时 40% 优惠；符合 legacy 资格的老月付用户升级年付时继续获得 40% off forever。
+Free 默认启用（1 个常驻项目 / 15 MB），免 Key 游客预览支持 24 小时临时直发与一键认领；另支持 `$3.90` 单项目 30 天交付包，以及 `$8.10/月` Pro（20 个项目 / 50 MB / 密码保护与审阅反馈）。Pro 仅在 Stripe subscription `active` 时提供新的商业权益。现有网站在已付账期结束后还有 3 天托管宽限；有效订阅续费后自动延长，无需重新部署。不提供 trial。Stripe Price 保留原价 $9/月、$84/年，Checkout 自动应用符合条件的优惠：默认新用户 10% off forever；BR/PT 葡语投放与流失/犹豫触发场景使用限时 40% 优惠；符合 legacy 资格的老月付用户升级年付时继续获得 40% off forever。
 
 ## 技术栈
 
@@ -130,9 +130,25 @@ previewship/
 └── scripts/                 # 本地开发辅助脚本
 ```
 
-## Agent Skills
+## Agent Skills 与 ADE 插件
 
-PreviewShip 可以作为 AI 编程对话的原生分享能力使用，而不只是一个部署命令。仓库内置的 `share-codex-chat` 和 `share-claude-code-chat` skills 会把 Codex 或 Claude Code 会话导出为高保真 HTML 页面，并通过 PreviewShip CLI 部署成公开 URL，适合分享调试过程、实现记录、工具调用脉络、评审上下文和 AI 协作成果。
+PreviewShip 提供跨 ADE 通用技能与脱敏会话分享技能，支持 **Orca、T3Code、Google Antigravity、Conductor、Superset、Claude Code、OpenAI Codex、Cursor、OpenCode**。全部技能均支持**免 API Key 24h 游客直发**，随时可通过 `npx previewship login` 浏览器 PKCE 一键登录并自动认领当前目录活跃预览。
+
+### 安装跨 ADE 通用技能（`previewship`）
+
+```bash
+npx skills add blockdancez/PreviewShip --skill previewship -g --yes
+```
+
+Google Antigravity 用户还可直接使用仓库内置原生插件包 [`plugins/previewship/`](plugins/previewship/)（含 `https://api.previewship.com/mcp`、`previewship` 与 `share-antigravity-session`）。
+
+### 安装 Share Antigravity Session
+
+```bash
+npx skills add blockdancez/PreviewShip --skill share-antigravity-session -g --yes
+```
+
+导出 Antigravity `brain/<id>/` 中的可视 Markdown Artifacts（`plan.md`、`walkthrough.md`）与 `transcript.jsonl` 可见对话，自动剥离系统提示词、隐藏思考链、工具原始环境变量与密钥串后部署为独立 HTML 预览。
 
 ### 安装 Share Codex Chat
 
@@ -161,19 +177,19 @@ $share-codex-chat 分享当前 Codex 对话
 全局安装：
 
 ```bash
-npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex -g --yes
+npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code -g --yes
 ```
 
 局部安装，在项目根目录执行：
 
 ```bash
-npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex --yes
+npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code --yes
 ```
 
-安装后在 Codex 中引用：
+安装后在 Claude Code 中引用：
 
 ```text
-$share-claude-code-chat 分享 Claude Code 对话
+/share-claude-code-chat 分享 Claude Code 对话
 ```
 
 该 skill 会读取 `~/.claude/projects` 下的 Claude Code JSONL 会话，渲染可见消息和安全的工具活动时间线，隐藏思考原文与原始工具输出，并通过 PreviewShip CLI 部署生成的 HTML。

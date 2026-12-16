@@ -1,4 +1,6 @@
+import * as crypto from 'node:crypto';
 import type {
+  ClaimGuestProjectResponse,
   CreateDeploymentResponse,
   CreateGuestDeploymentResponse,
   DeploymentDetail,
@@ -18,17 +20,28 @@ import { ApiError } from './types.js';
 const REQUEST_TIMEOUT_MS = 10_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-const PKG_VERSION = '1.1.0';
+const PKG_VERSION = '1.2.0';
+
+/** 客户端鉴权凭据：支持历史纯字符串 API Key，或显式区分 api_key / oauth Bearer */
+export type ApiClientAuth = string | { kind: 'api_key' | 'oauth'; token: string };
 
 /**
  * PreviewShip HTTP 客户端
  * 封装后端 /v1/* 认证插件 API 与 /public/guest/* 匿名游客 API 调用
  */
 export class ApiClient {
+  private readonly auth?: { kind: 'api_key' | 'oauth'; token: string };
+
   constructor(
     private readonly serverUrl: string,
-    private readonly apiKey?: string,
-  ) {}
+    auth?: ApiClientAuth,
+  ) {
+    if (typeof auth === 'string' && auth.trim()) {
+      this.auth = { kind: 'api_key', token: auth.trim() };
+    } else if (auth && typeof auth === 'object' && auth.token.trim()) {
+      this.auth = { kind: auth.kind, token: auth.token.trim() };
+    }
+  }
 
   /** POST /v1/deployments — 上传 zip 创建认证部署 */
   async createDeployment(
@@ -222,12 +235,41 @@ export class ApiClient {
     return this.handleResponse<UsageResponse>(resp);
   }
 
+  /** POST /v1/guest-projects/claim — 使用已认证凭据认领本地 24h 匿名游客项目 */
+  async claimGuestProject(params: {
+    token: string;
+    surface?: string;
+    trigger?: string;
+    clientAttemptId?: string;
+  }): Promise<ClaimGuestProjectResponse> {
+    const url = `${this.serverUrl}/v1/guest-projects/claim`;
+    const resp = await this.fetchWithTimeout(url, {
+      method: 'POST',
+      headers: {
+        ...this.authHeaders(),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        token: params.token,
+        surface: params.surface || 'cli',
+        trigger: params.trigger || 'cli_login_auto_claim',
+        clientAttemptId: params.clientAttemptId || crypto.randomUUID(),
+      }),
+    });
+    return this.handleResponse<ClaimGuestProjectResponse>(resp);
+  }
+
+  /** 构造认证请求头：严格保证 X-API-Key 与 Authorization: Bearer 互斥，绝不同时发送 */
   private authHeaders(): Record<string, string> {
     const headers: Record<string, string> = {
       'User-Agent': `previewship-cli/${PKG_VERSION}`,
     };
-    if (this.apiKey) {
-      headers['X-API-Key'] = this.apiKey;
+    if (this.auth) {
+      if (this.auth.kind === 'oauth') {
+        headers['Authorization'] = `Bearer ${this.auth.token}`;
+      } else {
+        headers['X-API-Key'] = this.auth.token;
+      }
     }
     return headers;
   }

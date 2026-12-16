@@ -4,7 +4,7 @@ description: Export the current visible Codex conversation into a high-fidelity 
 license: MIT
 metadata:
   author: PreviewShip
-  version: "2.0.0"
+  version: "2.1.0"
   repository: https://github.com/blockdancez/PreviewShip
   docs: https://previewship.com/docs/share-codex-chat
   install: npx skills add blockdancez/PreviewShip --skill share-codex-chat -a codex -g --yes
@@ -90,20 +90,21 @@ python3 -m http.server 4173 --directory /tmp/codex-chat-share
 ```
 Check (via a browser tool if available, otherwise inspect the file): page is not blank; message order is correct; the first turn is a real user/assistant exchange (not hidden context); no secrets are present; code blocks wrap/scroll cleanly.
 
-### 4. Ensure the PreviewShip CLI is available and authenticated
+### 4. Ensure the PreviewShip CLI is available (Zero-Key 24h Guest or Browser Login)
 
 ```bash
 command -v previewship || command -v npx
 previewship whoami || npx -y previewship whoami
 ```
-If not installed, use `npx -y previewship ...`. If `whoami` shows not authenticated, stop and tell the user:
+If not installed, use `npx -y previewship ...`. **No API Key is required to deploy**: when unauthenticated, `previewship deploy` automatically publishes a 24-hour anonymous preview and returns a browser `Claim URL` (`https://previewship.com/try#claim=...`).
 
-```text
-请前往 https://previewship.com 登录，创建 API Key，然后运行：
-npx previewship login --key ps_live_YOUR_KEY
-（或 export PREVIEWSHIP_API_KEY=ps_live_YOUR_KEY）
+If the user wants persistent projects, custom slugs, or password protection, they can sign in anytime via one-click Browser PKCE OAuth (which automatically claims active 24h previews from the current directory):
+
+```bash
+npx previewship login
 ```
-Re-run `whoami` after they confirm. Do not guess credentials. Node.js 20+ is required for the CLI.
+
+(`npx previewship login --key ps_live_YOUR_KEY` and `PREVIEWSHIP_API_KEY` remain supported for CI/automation.) Node.js 20+ is required for the CLI.
 
 ### 5. Choose a deployment name
 
@@ -122,14 +123,15 @@ Override `PROJECT_NAME` only when the user explicitly provided a project name in
 previewship deploy /tmp/codex-chat-share/index.html -n "$PROJECT_NAME" --json
 # or: npx -y previewship deploy /tmp/codex-chat-share/index.html -n "$PROJECT_NAME" --json
 ```
-Parse the JSON and return the public `previewUrl`. If JSON parsing fails, extract the URL from the CLI output only when unambiguous.
+Parse the JSON and return the public `previewUrl`. **If `isGuest` is `true`, you MUST also return the exact `claimUrl` verbatim** (do not omit or strip `#claim=...`) and let the user know they can open the Claim URL or run `npx previewship login` to keep it permanently. If JSON parsing fails, extract the URL from the CLI output only when unambiguous.
 
 If the deploy fails with quota/plan/subscription/project-count/billing/permission language, stop and report the exact error summary. Do not retry by changing `PROJECT_NAME` to an existing project.
 
 ## Required output
 
 At the end, return:
-- The PreviewShip URL.
+- The PreviewShip URL (`previewUrl`).
+- If `isGuest` is `true`, the exact `Claim URL` (`claimUrl`) verbatim + a note that `npx previewship login` claims it permanently.
 - The local HTML path (`/tmp/codex-chat-share/index.html`).
 - Any fidelity limitation, e.g. earlier messages missing because the context was compacted, or images whose binaries were unavailable. Never claim a guaranteed 100% export when source content is missing.
 

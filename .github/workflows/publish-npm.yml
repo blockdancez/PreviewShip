@@ -50,12 +50,12 @@ jobs:
           for folder, name in [('cli','previewship'),('mcp','previewship-mcp')]:
               pkg, lock = read(folder+'/package.json'), read(folder+'/package-lock.json')
               for item in [pkg, lock, lock['packages']['']]:
-                  assert (item['name'], item['version']) == (name, '1.1.0')
+                  assert (item['name'], item['version']) == (name, '1.2.0')
               assert pkg['repository']['url'] == repo
           server = read('mcp/server.json')
           assert server['name'] == pkg['mcpName'] == 'io.github.blockdancez/previewship'
-          assert server['version'] == '1.1.0' and server['repository']['url'] == repo
-          assert [(p['registryType'],p['identifier'],p['version']) for p in server['packages']] == [('npm','previewship-mcp','1.1.0')]
+          assert server['version'] == '1.2.0' and server['repository']['url'] == repo
+          assert [(p['registryType'],p['identifier'],p['version']) for p in server['packages']] == [('npm','previewship-mcp','1.2.0')]
           PY
           mkdir -p release/mcp "$RUNNER_TEMP/npm-tool"
           cp mcp/server.json release/mcp/
@@ -78,7 +78,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, re, tarfile
           for name in ('previewship','previewship-mcp'):
-              with tarfile.open('release/'+name+'-1.1.0.tgz') as tar:
+              with tarfile.open('release/'+name+'-1.2.0.tgz') as tar:
                   seen=set()
                   for item in tar:
                       path=pathlib.PurePosixPath(item.name)
@@ -91,7 +91,7 @@ jobs:
                       assert not re.search(rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|npm_[A-Za-z0-9]{36,}',data)
                       if item.name=='package/package.json':
                           pkg=json.loads(data)
-                          assert (pkg['name'],pkg['version'])==(name,'1.1.0')
+                          assert (pkg['name'],pkg['version'])==(name,'1.2.0')
                   assert 'package/'+pkg['bin'][name].removeprefix('./') in seen
                   manifests=[p for p in seen if p.endswith('/artifact/manifest.json')]
                   assert len(manifests)==1 and json.load(tar.extractfile(manifests[0]))['bundleVersion']=='2.2.0'
@@ -196,11 +196,11 @@ jobs:
           if not (npm or registry):
               raise SystemExit(0)
           for name in ('previewship','previewship-mcp'):
-              archive=pathlib.Path(name+'-1.1.0.tgz')
+              archive=pathlib.Path(name+'-1.2.0.tgz')
               integrity='sha512-'+base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
-              url='https://registry.npmjs.org/'+name+'/1.1.0'
+              url='https://registry.npmjs.org/'+name+'/1.2.0'
               def matches(obj):
-                  return (obj['name'],obj['version'],obj['dist']['integrity'])==(name,'1.1.0',integrity)
+                  return (obj['name'],obj['version'],obj['dist']['integrity'])==(name,'1.2.0',integrity)
               if check(url,matches):
                   print(name,'already verified')
                   continue
@@ -212,14 +212,14 @@ jobs:
                   raise RuntimeError('Published package is not yet readable')
 
           if registry:
-              url='https://registry.modelcontextprotocol.io/v0/servers/io.github.blockdancez%2Fpreviewship/versions/1.1.0'
+              url='https://registry.modelcontextprotocol.io/v0/servers/io.github.blockdancez%2Fpreviewship/versions/1.2.0'
               expected=json.loads(pathlib.Path('mcp/server.json').read_text())
               def matches(obj):
                   server=obj['server']
                   return (obj['_meta']['io.modelcontextprotocol.registry/official']['status']=='active'
                       and server['name']==expected['name'] and server['version']==expected['version']
                       and [(p['registryType'],p['identifier'],p['version'],p['transport']['type']) for p in server['packages']]
-                      == [('npm','previewship-mcp','1.1.0','stdio')])
+                      == [('npm','previewship-mcp','1.2.0','stdio')])
               if not check(url,matches):
                   os.chmod('mcp-publisher',0o755)
                   subprocess.run(['./mcp-publisher','login','github-oidc'],check=True)

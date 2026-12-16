@@ -90,13 +90,17 @@ npm install -g previewship
 
 ## Commands
 
-### `previewship login`
+### `previewship login` / `claim` / `logout`
 
-Set your API Key.
+Sign in with one-click Browser PKCE OAuth (30-day session, automatically claims active 24h guest previews in the current directory without rotating API keys) or configure an explicit API Key for CI:
 
 ```bash
-previewship login                    # Interactive input
-previewship login --key ps_live_xxx  # Non-interactive (CI/Agent)
+previewship login                    # One-click Browser PKCE OAuth + auto-claim
+previewship login --no-browser       # Headless / SSH: prints full authorize URL
+previewship login --claim-all        # Auto-claim all active guest previews across directories
+previewship login --key ps_live_xxx  # Explicit API Key (CI/automation)
+previewship claim [path] [--all]     # Manually claim active 24h guest previews
+previewship logout [--all]           # Revoke Browser OAuth session and clear local OAuth credentials
 ```
 
 ### `previewship deploy [path]`
@@ -109,16 +113,28 @@ Deploy a directory, single HTML, Markdown, or PDF file to preview.
 previewship deploy                   # Detect dist, build, out, then .output/public
 previewship deploy ./Chart.tsx       # Compile a single default-exported component offline
 previewship deploy ./dist            # Deploy specific directory
+previewship deploy ./dist --worktree # Deterministic <repo>-<branch> project name from Git worktree
+previewship deploy ./dist --gh-pr    # Post live preview link to the branch's GitHub PR (non-blocking)
 previewship deploy ./report.html     # Deploy a single HTML file as index.html
 previewship deploy ./README.md       # Render Markdown and deploy it as index.html
 previewship deploy ./report.pdf      # Open a PDF full screen with the native viewer
 previewship deploy -n my-project     # Set project name
 previewship deploy ./dist --public   # Publish as public
 previewship deploy ./dist --password "review-pass" # Apply Pro password access before publish
-previewship deploy --json            # JSON output (for scripting/agents)
-previewship deploy --require-auth    # Require API Key (exit code 2 if missing; for strict CI)
+previewship deploy --json            # JSON output (for scripting/agents; includes agentHint for guests)
+previewship deploy --require-auth    # Require authentication (exit code 2 if missing; for strict CI)
 previewship deploy --exclude "*.map" # Extra exclude patterns
 ```
+
+### `previewship arena`
+
+Deploy and compare 2–6 parallel agent worktrees or PreviewShip URLs side-by-side (Split View / Focus Tab, Desktop / Tablet 768px / Mobile 390px):
+
+```bash
+previewship arena --entry "Claude=../wt-a/dist" --entry "Codex=../wt-b/dist" -n billing-arena --json
+```
+
+Existing URL entries are strictly restricted to `https://*.previewship.net` and `https://*.previewship.cc`.
 
 When no API key is configured (and neither `--require-auth` nor `--password` is passed), `previewship deploy` publishes a 24-hour anonymous preview and prints a `Claim URL` (`https://previewship.com/try#claim=...`). Anonymous session credentials are stored locally in `~/.previewship/guest-sessions.json` (`0600` permissions) so repeated deploys from the same path overwrite the same preview URL in place.
 
@@ -221,7 +237,7 @@ When `businessLimitsApplied` is `false` (internal accounts), commercial limits (
 
 ### `previewship whoami`
 
-Show current configuration.
+Verify active credentials against `GET /v1/usage` and show authentication mode (`Browser OAuth` or `API Key`), OAuth expiration time, and plan/quota snapshot.
 
 ## Environment Variables
 

@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "previewship": {
+      "serverUrl": "https://api.previewship.com/mcp"
+    }
+  }
+}

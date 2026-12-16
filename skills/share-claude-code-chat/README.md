@@ -7,7 +7,7 @@ The plugin exports local Claude Code JSONL conversations from `~/.claude/project
 ## Install As An Agent Skill
 
 ```bash
-npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex -g --yes
+npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code -g --yes
 ```
 
 ## Install From The Claude Code Plugin Marketplace

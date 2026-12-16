@@ -231,8 +231,18 @@ export interface DeployOptions {
   visibility?: Extract<ProjectVisibility, 'PUBLIC' | 'PASSWORD'>;
   /** PASSWORD 发布所需密码，长度 6～100 */
   password?: string;
-  /** 强制要求配置 API Key，禁用无 Key 时的 24h 匿名发布降级（适用于严格 CI） */
+  /** 强制要求配置 API Key 或登录态，禁用无凭证时的 24h 匿名发布降级（适用于严格 CI） */
   requireAuth?: boolean;
+  /** 未显式传 projectName 时，按当前 Git 仓库名 + 分支/worktree 生成确定性项目名 */
+  worktree?: boolean;
+}
+
+/** GitHub PR 回帖结果（降级失败时不阻塞部署成功） */
+export interface GhPrCommentResult {
+  posted: boolean;
+  pr?: string;
+  url?: string;
+  reason?: string;
 }
 
 /** 部署结果 */
@@ -254,12 +264,40 @@ export interface DeployResult {
   expiresAt?: string;
   /** 浏览器一键认领链接（使用 #claim=<token> fragment，避免 Referer 与日志泄露） */
   claimUrl?: string;
+  /** 面向 AI Agent 的防吞 Claim URL 强指令提示（游客态填充） */
+  agentHint?: string;
+  /** --gh-pr 回帖执行结果 */
+  ghPrComment?: GhPrCommentResult;
   contentRisk?: ContentRiskReview | null;
   error?: {
     code: string;
     message: string;
     details?: Record<string, unknown>;
   };
+}
+
+/** POST /v1/guest-projects/claim 认领响应 */
+export interface ClaimGuestProjectResponse {
+  projectId: number;
+  projectName: string;
+  slug?: string;
+  previewUrl: string;
+  deploymentId?: number;
+  status?: string;
+}
+
+/** 单条游客会话认领结果 */
+export interface ClaimGuestSessionOutcome {
+  sessionKey: string;
+  projectName: string;
+  previewUrl: string;
+  status: 'claimed' | 'quota_exceeded' | 'stale' | 'failed';
+  projectId?: number;
+  slug?: string;
+  claimUrl?: string;
+  expiresAt?: string;
+  errorCode?: string;
+  errorMessage?: string;
 }
 
 /** 本地持久化的匿名会话记录（仅存 0600 权限文件） */
@@ -271,10 +309,37 @@ export interface GuestSessionRecord {
   claimToken: string;
   expiresAt: string;
   serverUrl: string;
+  /** 归一化后的本地部署路径，便于 login/claim 精准匹配当前目录及子构建目录 */
+  deployPath?: string;
+}
+
+/** CLI 鉴权模式 */
+export type AuthMode = 'oauth' | 'api_key';
+
+/** 浏览器 PKCE OAuth 持久化配置（有效期 30 天，不触碰 api_keys 表） */
+export interface OAuthConfig {
+  accessToken: string;
+  tokenType?: 'Bearer';
+  scope?: string;
+  expiresAt?: string;
+  clientId?: string;
+  serverUrl?: string;
+}
+
+/** 运行时解析出的唯一生效凭证（X-API-Key 与 Authorization: Bearer 严格互斥） */
+export interface AuthCredential {
+  kind: 'api_key' | 'oauth';
+  token: string;
+  source: 'env' | 'config';
+  expiresAt?: string;
+  scope?: string;
+  expired?: boolean;
 }
 
 /** CLI 配置 */
 export interface CliConfig {
+  authMode?: AuthMode;
   apiKey?: string;
+  oauth?: OAuthConfig;
   serverUrl?: string;
 }

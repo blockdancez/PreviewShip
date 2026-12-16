@@ -146,9 +146,125 @@ with tempfile.TemporaryDirectory() as directory:
             return rpc('tools/call', {'name':name,'arguments':args})
         try:
             negotiated = rpc('initialize',{'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'offline-fixture','version':'1'}})
-            assert negotiated['serverInfo']['version'] == '1.1.0'
+            assert negotiated['serverInfo']['version'] == '1.2.0'
             rpc('notifications/initialized',{},True)
-            assert {'deploy_preview','update_project_slug'} <= {x['name'] for x in rpc('tools/list',{})['tools']}
+            tools_list = rpc('tools/list',{})['tools']
+            assert {'deploy_preview','update_project_slug'} <= {x['name'] for x in tools_list}
+            deploy_tool = next(x for x in tools_list if x['name'] == 'deploy_preview')
+            assert deploy_tool.get('_meta', {}).get('ui', {}).get('resourceUri') == 'ui://previewship/deploy-card'
+            resources_list = rpc('resources/list',{})['resources']
+            card_meta = next((r for r in resources_list if r['uri'] == 'ui://previewship/deploy-card'), None)
+            assert card_meta is not None and card_meta.get('mimeType') == 'text/html;profile=mcp-app'
+            card_read = rpc('resources/read',{'uri':'ui://previewship/deploy-card'})
+            card_content = card_read['contents'][0]
+            assert card_content['uri'] == 'ui://previewship/deploy-card'
+            assert card_content['mimeType'] == 'text/html;profile=mcp-app'
+            card_bytes = card_content['text'].encode('utf-8')
+            assert len(card_bytes) < 32768, f'deploy-card too large: {len(card_bytes)}'
+            assert 'ui/initialize' in card_content['text']
+            assert 'ui/notifications/initialized' in card_content['text']
+            assert 'ui/notifications/host-context-changed' in card_content['text']
+            assert 'ui/notifications/tool-result' in card_content['text']
+            assert 'ui/open-link' in card_content['text']
+            assert 'openLinks' in card_content['text']
+            assert 'Copy failed' in card_content['text']
+            assert '<script src=' not in card_content['text'] and '<link ' not in card_content['text']
+            # 在独立 Node VM 中验证已安装产物卡片的 ui/open-link 握手能力双分支与复制成功/失败真实反馈
+            card_runtime_check = r"""
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const html = process.env.CARD_HTML;
+const match = /<script>([\s\S]*?)<\/script>/.exec(html);
+assert.ok(match, 'missing inline script');
+function runCase({ hostCapabilities, clipboard, execCommand }) {
+  const posted = [];
+  const msgListeners = [];
+  const bodyChildren = [];
+  const makeEl = (tag, attrs = {}) => {
+    const map = new Map(Object.entries(attrs));
+    const ls = new Map();
+    return {
+      tagName: tag.toUpperCase(), value: '', textContent: '', className: attrs.class || '', style: {}, parentNode: null,
+      getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+      setAttribute: (k, v) => map.set(k, String(v)),
+      removeAttribute: (k) => map.delete(k),
+      addEventListener: (t, fn) => { const a = ls.get(t) || []; a.push(fn); ls.set(t, a); },
+      focus() {}, select() {}, setSelectionRange() {},
+      click() {
+        let defaultPrevented = false;
+        const ev = { preventDefault() { defaultPrevented = true; } };
+        for (const fn of ls.get('click') || []) fn(ev);
+        return { defaultPrevented };
+      },
+    };
+  };
+  let copyBtn = null, noticeEl = null, links = [], raw = '';
+  const root = {
+    attrs: new Map(),
+    get innerHTML() { return raw; },
+    set innerHTML(v) {
+      raw = String(v); links = [];
+      const re = /<a\s+([^>]*data-external-link="1"[^>]*)>([\s\S]*?)<\/a>/g;
+      let m;
+      while ((m = re.exec(raw)) !== null) {
+        const attrs = {}, are = /([a-zA-Z0-9_-]+)="([^"]*)"/g;
+        let am;
+        while ((am = are.exec(m[1])) !== null) attrs[am[1]] = am[2].replace(/&amp;/g, '&');
+        links.push(makeEl('a', attrs));
+      }
+      copyBtn = raw.includes('id="copy-url-btn"') ? Object.assign(makeEl('button', { id: 'copy-url-btn' }), { textContent: 'Copy' }) : null;
+      noticeEl = raw.includes('id="card-notice"') ? makeEl('div', { id: 'card-notice', class: 'notice' }) : null;
+    },
+    setAttribute(k, v) { this.attrs.set(k, v); },
+    querySelectorAll: (s) => (s === 'a[data-external-link]' ? links : []),
+  };
+  const parent = { postMessage: (p) => posted.push(JSON.parse(JSON.stringify(p))) };
+  const body = {
+    appendChild(n) { n.parentNode = body; bodyChildren.push(n); return n; },
+    removeChild(n) { const i = bodyChildren.indexOf(n); if (i >= 0) bodyChildren.splice(i, 1); n.parentNode = null; return n; },
+  };
+  vm.runInNewContext(match[1], {
+    window: { parent, addEventListener: (t, fn) => { if (t === 'message') msgListeners.push(fn); } },
+    document: {
+      documentElement: { setAttribute() {} }, body, createElement: (t) => makeEl(t), execCommand,
+      getElementById: (id) => (id === 'root' ? root : id === 'copy-url-btn' ? copyBtn : id === 'card-notice' ? noticeEl : null),
+    },
+    navigator: clipboard ? { clipboard } : {},
+    URL, TextEncoder, Uint8Array, Math, Promise, setTimeout: () => 1, clearTimeout: () => {},
+  });
+  const init = posted[0];
+  for (const fn of msgListeners) {
+    fn({ source: parent, data: { jsonrpc: '2.0', id: init.id, result: { protocolVersion: '2026-01-26', hostCapabilities, hostContext: { theme: 'light' } } } });
+    fn({ source: parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { success: true, isGuest: true, previewUrl: 'https://installed.previewship.net', claimUrl: 'https://previewship.com/try#claim=tok_inst' } } } });
+  }
+  return { posted, links, copyBtn, noticeEl, bodyChildren };
+}
+(async () => {
+  const modern = runCase({ hostCapabilities: { openLinks: {} }, clipboard: { writeText: async () => undefined } });
+  assert.equal(modern.links.length, 2);
+  assert.equal(modern.links[0].click().defaultPrevented, true);
+  assert.equal(modern.links[1].click().defaultPrevented, true);
+  const openReqs = modern.posted.filter((m) => m.method === 'ui/open-link');
+  assert.equal(openReqs.length, 2);
+  assert.equal(openReqs[0].params.url, 'https://installed.previewship.net');
+  assert.equal(openReqs[1].params.url, 'https://previewship.com/try#claim=tok_inst');
+  modern.copyBtn.click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(modern.copyBtn.textContent, 'Copied ✓');
+
+  const legacy = runCase({ hostCapabilities: {}, clipboard: { writeText: async () => { throw new Error('denied'); } }, execCommand: () => false });
+  assert.equal(legacy.links[0].getAttribute('target'), '_blank');
+  assert.equal(legacy.links[0].click().defaultPrevented, false);
+  assert.equal(legacy.links[1].click().defaultPrevented, false);
+  assert.equal(legacy.posted.filter((m) => m.method === 'ui/open-link').length, 0);
+  legacy.copyBtn.click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(legacy.copyBtn.textContent, 'Copy failed');
+  assert.doesNotMatch(legacy.copyBtn.textContent, /Copied/i);
+  assert.equal(legacy.bodyChildren.length, 0);
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+            subprocess.run(['node', '-e', card_runtime_check], env={**os.environ, 'CARD_HTML': card_content['text']}, check=True, timeout=15)
             if authorized:
                 assert call('update_project_slug',{'projectId':7,'slug':'sample'})['structuredContent']['slug'] == 'sample'
                 for slug,status in [('taken',409),('scope',403),('missing',404)]:

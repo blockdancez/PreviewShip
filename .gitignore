@@ -12,6 +12,8 @@
 !extension/**
 !skills/
 !skills/**
+!plugins/
+!plugins/**
 
 # 仅跟踪稳定的公开用户文档与 SEO 资料；内部设计、计划和草稿保持忽略
 !docs/

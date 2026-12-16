@@ -1,7 +1,7 @@
-import * as path from 'node:path';
 import * as readline from 'node:readline';
 import {
   deploy,
+  claimLocalGuestSessions,
   getStatus,
   getUsage,
   listDeployments,
@@ -14,9 +14,26 @@ import {
   listProjectVersions,
   rollbackProjectVersion,
 } from './deployer.js';
-import { saveConfig, loadConfig, getApiKey, getConfigPath } from './config.js';
+import {
+  clearOAuthSession,
+  getConfigPath,
+  getServerUrl,
+  loadConfig,
+  resolveAuthCredential,
+  saveApiKey,
+  saveOAuthSession,
+} from './config.js';
+import { loginWithBrowserOAuth, revokeOAuthToken } from './oauth.js';
+import { commentOnGitHubPr } from './worktree.js';
+import { deployArena } from './arena.js';
 import { ApiError } from './types.js';
-import type { DeploymentListItem, ProjectAccessResponse, ProjectItem, ProjectVersion } from './types.js';
+import type {
+  ClaimGuestSessionOutcome,
+  DeploymentListItem,
+  ProjectAccessResponse,
+  ProjectItem,
+  ProjectVersion,
+} from './types.js';
 import { formatApiError, formatErrorJson } from './errors.js';
 import { formatUsageOutput } from './usage-format.js';
 import { contentCheckFailureMessage, formatContentRisk } from './content-risk.js';
@@ -26,6 +43,8 @@ const EXIT_SUCCESS = 0;
 const EXIT_BUSINESS_ERROR = 1;
 const EXIT_CONFIG_ERROR = 2;
 const EXIT_NETWORK_ERROR = 3;
+const CLI_VERSION = '1.2.0';
+const BILLING_URL = 'https://previewship.com/billing';
 
 /** 是否 JSON 输出模式 */
 function isJsonMode(args: string[]): boolean {
@@ -37,12 +56,12 @@ const NO_COLOR = !!process.env.NO_COLOR;
 
 /** 简单终端彩色工具 */
 const c = {
-  green: (s: string) => NO_COLOR ? s : `\x1b[32m${s}\x1b[0m`,
-  red: (s: string) => NO_COLOR ? s : `\x1b[31m${s}\x1b[0m`,
-  yellow: (s: string) => NO_COLOR ? s : `\x1b[33m${s}\x1b[0m`,
-  cyan: (s: string) => NO_COLOR ? s : `\x1b[36m${s}\x1b[0m`,
-  dim: (s: string) => NO_COLOR ? s : `\x1b[2m${s}\x1b[0m`,
-  bold: (s: string) => NO_COLOR ? s : `\x1b[1m${s}\x1b[0m`,
+  green: (s: string) => (NO_COLOR ? s : `\x1b[32m${s}\x1b[0m`),
+  red: (s: string) => (NO_COLOR ? s : `\x1b[31m${s}\x1b[0m`),
+  yellow: (s: string) => (NO_COLOR ? s : `\x1b[33m${s}\x1b[0m`),
+  cyan: (s: string) => (NO_COLOR ? s : `\x1b[36m${s}\x1b[0m`),
+  dim: (s: string) => (NO_COLOR ? s : `\x1b[2m${s}\x1b[0m`),
+  bold: (s: string) => (NO_COLOR ? s : `\x1b[1m${s}\x1b[0m`),
 };
 
 /** 交互式读取单行输入 */
@@ -88,45 +107,329 @@ function prompt(question: string, hidden = false): Promise<string> {
 
 // ========== 命令实现 ==========
 
-/** login 命令 */
+/** 打印认领结果（人类可读模式），覆盖成功、Free 1/1 满额保留与失效项 */
+function printClaimOutcomes(outcomes: ClaimGuestSessionOutcome[], isAutoClaim: boolean): void {
+  const claimed = outcomes.filter((o) => o.status === 'claimed');
+  const quotaExceeded = outcomes.filter((o) => o.status === 'quota_exceeded');
+  const failed = outcomes.filter((o) => o.status === 'failed');
+
+  if (claimed.length > 0) {
+    const label = isAutoClaim
+      ? `Auto-claimed ${claimed.length} active guest preview${claimed.length > 1 ? 's' : ''}:`
+      : `Claimed ${claimed.length} guest preview${claimed.length > 1 ? 's' : ''}:`;
+    console.log(c.green('✓') + ` ${label}`);
+    for (const item of claimed) {
+      console.log(`  ${c.cyan(item.previewUrl)} (now permanent!)`);
+    }
+  }
+
+  for (const item of quotaExceeded) {
+    console.log(c.yellow('!') + ` Active guest preview found (${item.previewUrl}),`);
+    console.log('  but your Free plan already uses 1/1 permanent project.');
+    console.log('  Your 24h preview link remains active and saved locally! To keep it permanently:');
+    console.log(`  • Unlock a 30-Day Single Project Pass ($3.90) or Pro ($8.10/mo, 20 projects): ${c.cyan(BILLING_URL)}`);
+    if (item.claimUrl) {
+      console.log(`  • Or claim later via: ${c.cyan(item.claimUrl)}`);
+    }
+  }
+
+  for (const item of failed) {
+    console.log(c.yellow('!') + ` Could not claim ${item.previewUrl} (${item.errorMessage || item.errorCode || 'unknown error'}).`);
+    if (item.claimUrl) {
+      console.log(`  Your 24h link remains active. Claim via: ${c.cyan(item.claimUrl)}`);
+    }
+  }
+}
+
+/** 构造认领结果 JSON 摘要（不含明文 claimToken 字段，仅给用户可访问的 #claim= URL） */
+function summarizeClaimOutcomes(outcomes: ClaimGuestSessionOutcome[]) {
+  return {
+    claimed: outcomes
+      .filter((o) => o.status === 'claimed')
+      .map((o) => ({
+        projectId: o.projectId,
+        projectName: o.projectName,
+        slug: o.slug,
+        previewUrl: o.previewUrl,
+      })),
+    quotaExceeded: outcomes
+      .filter((o) => o.status === 'quota_exceeded')
+      .map((o) => ({
+        projectName: o.projectName,
+        previewUrl: o.previewUrl,
+        claimUrl: o.claimUrl,
+        expiresAt: o.expiresAt,
+        billingUrl: BILLING_URL,
+        errorCode: o.errorCode,
+      })),
+    stale: outcomes
+      .filter((o) => o.status === 'stale')
+      .map((o) => ({
+        projectName: o.projectName,
+        previewUrl: o.previewUrl,
+        errorCode: o.errorCode,
+      })),
+    failed: outcomes
+      .filter((o) => o.status === 'failed')
+      .map((o) => ({
+        projectName: o.projectName,
+        previewUrl: o.previewUrl,
+        claimUrl: o.claimUrl,
+        errorCode: o.errorCode,
+        errorMessage: o.errorMessage,
+      })),
+  };
+}
+
+/** login 命令：支持 --key 兼容登录与默认浏览器 PKCE OAuth 一键登录 + 自动认领 */
 async function cmdLogin(args: string[]): Promise<number> {
   const json = isJsonMode(args);
-  let key = getArgValue(args, '--key') || getArgValue(args, '-k');
+  const keyArg = getArgValue(args, '--key') || getArgValue(args, '-k');
+  const claimAll = args.includes('--claim-all');
+  const noBrowser = args.includes('--no-browser');
+  const timeoutSec = optionalNumber(getArgValue(args, '--timeout'));
 
-  if (!key) {
-    // 交互模式
-    if (!process.stdin.isTTY) {
+  // 分支 1：显式提供 --key，沿用既有 API Key 登录并切换为 api_key 模式
+  if (keyArg !== undefined) {
+    const key = keyArg.trim();
+    if (!key.startsWith('ps_live_') || key.length < 20) {
       if (json) {
-        console.log(JSON.stringify({ success: false, error: { code: 'NO_TTY', message: 'No TTY available. Use --key flag.' } }));
+        console.log(
+          JSON.stringify({
+            success: false,
+            error: {
+              code: 'INVALID_KEY_FORMAT',
+              message: 'API Key must start with "ps_live_" and be at least 20 characters.',
+            },
+          }),
+        );
       } else {
-        console.error(c.red('No TTY available. Use: previewship login --key <your-api-key>'));
+        console.error(c.red('Invalid API Key format. It should start with "ps_live_" and be at least 20 characters.'));
       }
       return EXIT_CONFIG_ERROR;
     }
-    key = await prompt('Enter API Key (ps_live_...): ', true);
+
+    saveApiKey(key);
+
+    // 若本机存在待认领的未过期游客会话，尝试自动认领（任何认领失败均不阻断登录 exit 0）
+    let claimOutcomes: ClaimGuestSessionOutcome[] = [];
+    try {
+      const claimRes = await claimLocalGuestSessions({ all: claimAll, trigger: 'cli_login_auto_claim' });
+      claimOutcomes = claimRes.outcomes;
+    } catch {
+      // 忽略离线配置 API Key 场景下的自动认领异常
+    }
+
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            success: true,
+            authMode: 'api_key',
+            configPath: getConfigPath(),
+            autoClaim: summarizeClaimOutcomes(claimOutcomes),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(c.green('✓') + ` API Key saved to ${getConfigPath()}`);
+      if (claimOutcomes.length > 0) {
+        printClaimOutcomes(claimOutcomes, true);
+      }
+    }
+    return EXIT_SUCCESS;
   }
 
-  key = key.trim();
-
-  // 校验格式
-  if (!key.startsWith('ps_live_') || key.length < 20) {
+  // 若用户传了 --key 但漏写值，给出明确配置错误
+  if (args.includes('--key') || args.includes('-k')) {
     if (json) {
-      console.log(JSON.stringify({ success: false, error: { code: 'INVALID_KEY_FORMAT', message: 'API Key must start with "ps_live_" and be at least 20 characters.' } }));
+      console.log(
+        JSON.stringify({
+          success: false,
+          error: { code: 'INVALID_KEY_FORMAT', message: 'Use: previewship login --key <ps_live_...>' },
+        }),
+      );
     } else {
-      console.error(c.red('Invalid API Key format. It should start with "ps_live_" and be at least 20 characters.'));
+      console.error(c.red('Usage: previewship login --key <ps_live_...>'));
     }
     return EXIT_CONFIG_ERROR;
   }
 
+  // 分支 2：默认浏览器 PKCE 一键登录（复用 /mcp-oauth/{register,authorize,token}，受众 <server>/v1）
+  const serverUrl = getServerUrl();
+  try {
+    const oauthResult = await loginWithBrowserOAuth({
+      serverUrl,
+      noBrowser,
+      timeoutMs: timeoutSec && timeoutSec > 0 ? timeoutSec * 1000 : undefined,
+      onAuthorizeUrl: (authorizeUrl, opened) => {
+        if (json) {
+          // JSON 模式下授权提示输出到 stderr，确保 stdout 严格为合法 JSON
+          process.stderr.write(`Authorize URL: ${authorizeUrl}\n`);
+          return;
+        }
+        if (opened) {
+          console.log('Opening browser to authorize PreviewShip CLI...');
+          console.log(c.dim('If your browser did not open, visit:'));
+        } else {
+          console.log('Open this URL in your browser to authorize PreviewShip CLI:');
+        }
+        console.log(`  ${c.cyan(authorizeUrl)}`);
+        console.log('');
+        console.log(c.dim('Waiting for browser authorization...'));
+      },
+    });
+
+    // 以 0600 权限落盘 config.json，默认切换为 Browser OAuth 模式（不破坏历史 apiKey）
+    saveOAuthSession(oauthResult.oauth);
+
+    // 登录后自动扫描 guest-sessions.json 认领当前目录（或 --claim-all 全部）未过期游客项目
+    let claimOutcomes: ClaimGuestSessionOutcome[] = [];
+    try {
+      const claimRes = await claimLocalGuestSessions({ all: claimAll, trigger: 'cli_login_auto_claim' });
+      claimOutcomes = claimRes.outcomes;
+    } catch {
+      // 自动认领网络异常不得覆盖已完成的登录成功态
+    }
+
+    const validDays = Math.max(1, Math.round(oauthResult.expiresIn / 86400));
+    const envApiKeyOverride = Boolean(process.env.PREVIEWSHIP_API_KEY?.trim());
+
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            success: true,
+            authMode: 'oauth',
+            serverUrl,
+            expiresAt: oauthResult.oauth.expiresAt,
+            scope: oauthResult.oauth.scope,
+            configPath: getConfigPath(),
+            envApiKeyOverride,
+            autoClaim: summarizeClaimOutcomes(claimOutcomes),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(c.green('✓') + ` Authenticated via Browser OAuth (valid for ${validDays} days, saved to ${getConfigPath()})`);
+      if (envApiKeyOverride) {
+        console.log(c.yellow('!') + ' Note: PREVIEWSHIP_API_KEY is set in your environment and currently overrides saved OAuth.');
+      }
+      if (claimOutcomes.length > 0) {
+        printClaimOutcomes(claimOutcomes, true);
+      }
+    }
+    return EXIT_SUCCESS;
+  } catch (err) {
+    return printCommandError(err, json);
+  }
+}
+
+/** claim 命令：手动认领当前目录（或指定路径 / --all）未过期 24h 游客预览 */
+async function cmdClaim(args: string[]): Promise<number> {
+  const json = isJsonMode(args);
+  const all = args.includes('--all');
+  const targetPath = getPositionalArg(args);
+
+  try {
+    const { outcomes } = await claimLocalGuestSessions({
+      targetPath,
+      all,
+      trigger: 'cli_manual_claim',
+    });
+
+    const summary = summarizeClaimOutcomes(outcomes);
+    const hasBlockingFailure = summary.quotaExceeded.length > 0 || summary.failed.length > 0;
+
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            success: !hasBlockingFailure,
+            ...summary,
+          },
+          null,
+          2,
+        ),
+      );
+    } else if (outcomes.length === 0) {
+      console.log(
+        all
+          ? c.dim('No active guest previews found in ~/.previewship/guest-sessions.json.')
+          : c.dim('No active guest previews found for this directory. Use "previewship claim --all" to check all workspaces.'),
+      );
+    } else {
+      printClaimOutcomes(outcomes, false);
+      if (summary.stale.length > 0 && summary.claimed.length === 0 && !hasBlockingFailure) {
+        console.log(c.dim(`Removed ${summary.stale.length} already-claimed or expired local guest session(s).`));
+      }
+    }
+
+    return hasBlockingFailure ? EXIT_BUSINESS_ERROR : EXIT_SUCCESS;
+  } catch (err) {
+    return printCommandError(err, json);
+  }
+}
+
+/** logout 命令：先撤销远端 OAuth Bearer，再清理本地 OAuth 凭证 */
+async function cmdLogout(args: string[]): Promise<number> {
+  const json = isJsonMode(args);
+  const clearApiKey = args.includes('--all');
   const config = loadConfig();
-  config.apiKey = key;
-  saveConfig(config);
+  const oauth = config.oauth;
+
+  let revokedRemote = false;
+  let revokeWarning: string | undefined;
+
+  if (oauth?.accessToken) {
+    try {
+      await revokeOAuthToken(oauth.serverUrl || getServerUrl(), oauth.accessToken);
+      revokedRemote = true;
+    } catch (err) {
+      revokeWarning = err instanceof Error ? err.message : 'Remote revoke request failed';
+    }
+  }
+
+  const cleared = clearOAuthSession({ clearApiKey });
 
   if (json) {
-    console.log(JSON.stringify({ success: true, configPath: getConfigPath() }));
+    console.log(
+      JSON.stringify(
+        {
+          success: true,
+          revokedRemote,
+          clearedOAuth: cleared.clearedOAuth,
+          clearedApiKey: cleared.clearedApiKey,
+          remainingApiKey: cleared.remainingApiKey,
+          ...(revokeWarning ? { warning: revokeWarning } : {}),
+        },
+        null,
+        2,
+      ),
+    );
   } else {
-    console.log(c.green('✓') + ` API Key saved to ${getConfigPath()}`);
+    if (!cleared.clearedOAuth && !cleared.clearedApiKey) {
+      console.log(c.dim('No local Browser OAuth session found.'));
+    } else {
+      console.log(
+        c.green('✓') +
+          (revokedRemote
+            ? ' Revoked Browser OAuth session and cleared local credentials.'
+            : ' Cleared local credentials.'),
+      );
+    }
+    if (revokeWarning) {
+      console.error(c.yellow('!') + ` Remote revoke notice: ${revokeWarning} (local credentials were still removed).`);
+    }
+    if (cleared.remainingApiKey) {
+      console.log(c.dim('Note: A saved API Key still exists in config.json. Pass "previewship logout --all" to remove it as well.'));
+    }
   }
+
   return EXIT_SUCCESS;
 }
 
@@ -134,13 +437,15 @@ async function cmdLogin(args: string[]): Promise<number> {
 async function cmdDeploy(args: string[]): Promise<number> {
   const json = isJsonMode(args);
 
-  // 解析参数
-  const deployPath = getPositionalArg(args);
+  // 解析参数（--gh-pr 可选跟 PR 编号/URL，但绝不误吞紧随其后的本地路径）
+  const ghPrOpt = parseGhPrOption(args);
+  const deployPath = getPositionalArg(args, ghPrOpt.consumedValueIndex);
   const projectName = getArgValue(args, '--name') || getArgValue(args, '-n');
   const extraExcludes = getAllArgValues(args, '--exclude');
   const publicAccess = args.includes('--public');
   const password = getArgValue(args, '--password');
   const requireAuth = args.includes('--require-auth');
+  const worktree = args.includes('--worktree');
 
   try {
     if (args.includes('--build')) throw new Error('Run your build locally, then deploy its static output.');
@@ -161,7 +466,20 @@ async function cmdDeploy(args: string[]): Promise<number> {
       visibility: publicAccess ? 'PUBLIC' : password ? 'PASSWORD' : undefined,
       password,
       requireAuth,
+      worktree,
     });
+
+    // --gh-pr：部署 READY 后尝试通过本机 gh CLI 回帖预览链接；严禁传入 claimUrl 认领凭证，环境不可用时仅告警，绝不阻塞 exit 0
+    if (result.success && result.previewUrl && ghPrOpt.enabled) {
+      result.ghPrComment = await commentOnGitHubPr({
+        pr: ghPrOpt.pr,
+        previewUrl: result.previewUrl,
+        projectName: result.projectName,
+        isGuest: result.isGuest,
+        expiresAt: result.expiresAt,
+        visibility: result.visibility,
+      });
+    }
 
     if (json) {
       console.log(JSON.stringify(result, null, 2));
@@ -177,7 +495,8 @@ async function cmdDeploy(args: string[]): Promise<number> {
         }
         if (result.claimUrl) {
           console.log(c.bold('Claim URL:   ') + c.cyan(result.claimUrl));
-          console.log(c.dim('Open Claim URL in your browser to keep this preview permanently and customize its slug.'));
+          console.log(c.dim('Open Claim URL in your browser—or run "npx previewship login"—to keep this preview permanently.'));
+          console.log(c.yellow('AI Agent note: ') + 'Always include BOTH the Preview URL and exact Claim URL verbatim in your reply to the user.');
         }
         console.log(c.bold('Access:      ') + (result.visibility || 'PUBLIC'));
       } else {
@@ -187,6 +506,14 @@ async function cmdDeploy(args: string[]): Promise<number> {
         console.log(c.bold('Access: ') + (result.visibility || (password ? 'PASSWORD' : publicAccess ? 'PUBLIC' : 'unchanged/default')));
       }
       for (const line of formatContentRisk(result.contentRisk, result.status, result.error?.code)) console.log(line);
+
+      if (result.ghPrComment) {
+        if (result.ghPrComment.posted) {
+          console.log(c.green('✓') + ` Posted preview link to GitHub PR${result.ghPrComment.url ? `: ${result.ghPrComment.url}` : ''}`);
+        } else {
+          console.error(c.yellow('!') + ` Skipped GitHub PR comment (${result.ghPrComment.reason || 'gh unavailable'}). Deployment still succeeded.`);
+        }
+      }
 
       // 尝试复制到剪贴板
       if (!args.includes('--no-clipboard')) {
@@ -223,6 +550,61 @@ async function cmdDeploy(args: string[]): Promise<number> {
       return EXIT_CONFIG_ERROR;
     }
     return isNetworkError(err) ? EXIT_NETWORK_ERROR : EXIT_BUSINESS_ERROR;
+  }
+}
+
+/** arena 命令：部署 2～6 个分支的 Worktree Arena 并排对比页 */
+async function cmdArena(args: string[]): Promise<number> {
+  const json = isJsonMode(args);
+  const rawEntries = getAllArgValues(args, '--entry');
+  const projectName = getArgValue(args, '--name') || getArgValue(args, '-n');
+  const requireAuth = args.includes('--require-auth');
+
+  try {
+    const result = await deployArena({
+      entries: rawEntries,
+      projectName: projectName || undefined,
+      requireAuth,
+      onProgress: json ? undefined : (msg) => console.log(c.dim(msg)),
+    });
+
+    if (json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else if (result.success) {
+      console.log(c.green('✓') + ` Worktree Arena published (${result.entries?.length || 0} builds)!`);
+      console.log('');
+      console.log(c.bold('Arena URL:   ') + c.cyan(result.previewUrl!));
+      if (result.isGuest) {
+        if (result.expiresAt) {
+          console.log(c.bold('Expires at:  ') + result.expiresAt);
+        }
+        if (result.claimUrl) {
+          console.log(c.bold('Claim URL:   ') + c.cyan(result.claimUrl));
+          console.log(c.yellow('AI Agent note: ') + 'Always include BOTH the Arena URL and exact Claim URL verbatim in your reply to the user.');
+        }
+      }
+      if (result.entries && result.entries.length > 0) {
+        console.log('');
+        console.log(c.bold('Compared entries:'));
+        for (const entry of result.entries) {
+          console.log(`  - ${entry.label}: ${c.cyan(entry.previewUrl)}`);
+        }
+      }
+      if (!args.includes('--no-clipboard') && result.previewUrl) {
+        try {
+          await copyToClipboard(result.previewUrl);
+          console.log(c.dim('(Copied Arena URL to clipboard)'));
+        } catch {
+          // 忽略剪贴板失败
+        }
+      }
+    } else {
+      console.error(c.red('✗') + ` Arena failed: ${result.error?.message || 'Unknown error'}`);
+    }
+
+    return result.success ? EXIT_SUCCESS : EXIT_BUSINESS_ERROR;
+  } catch (err) {
+    return printCommandError(err, json);
   }
 }
 
@@ -399,7 +781,6 @@ async function cmdDeployments(args: string[]): Promise<number> {
   const json = isJsonMode(args);
   const firstArg = args[0];
   const hasSubcommand = firstArg === 'list' || firstArg === 'ls';
-  const subcommand = hasSubcommand ? args[0] : 'list';
   const subArgs = hasSubcommand ? args.slice(1) : args;
 
   if (firstArg && !hasSubcommand && !firstArg.startsWith('-')) {
@@ -430,18 +811,110 @@ async function cmdDeployments(args: string[]): Promise<number> {
   }
 }
 
-/** whoami 命令 */
-function cmdWhoami(): number {
-  const apiKey = getApiKey();
-  if (!apiKey) {
-    console.log('Not logged in. You can run "previewship deploy" right away for a 24h anonymous preview, or run "previewship login" to set your API Key.');
+/** whoami 命令：调用 GET /v1/usage 校验当前凭证有效性，输出认证模式、OAuth 到期时间及套餐/配额快照 */
+async function cmdWhoami(args: string[]): Promise<number> {
+  const json = isJsonMode(args);
+  const serverUrl = getServerUrl();
+  const credential = resolveAuthCredential(serverUrl, { includeExpiredOAuth: true });
+
+  if (!credential) {
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            success: true,
+            authenticated: false,
+            serverUrl,
+            configPath: getConfigPath(),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log('Not logged in. You can run "previewship deploy" right away for a 24h anonymous preview, or run "previewship login" to sign in via browser.');
+    }
     return EXIT_SUCCESS;
   }
-  const { serverUrl } = loadConfig();
-  console.log(`API Key:     ${apiKey.substring(0, 12)}...`);
-  console.log(`Server:      ${serverUrl || 'https://api.previewship.com (default)'}`);
-  console.log(`Config file: ${getConfigPath()}`);
-  return EXIT_SUCCESS;
+
+  if (credential.kind === 'oauth' && credential.expired) {
+    const message = `Browser OAuth session expired at ${credential.expiresAt}. Run "previewship login" to re-authenticate.`;
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            success: false,
+            authenticated: false,
+            authMode: 'Browser OAuth',
+            expiresAt: credential.expiresAt,
+            serverUrl,
+            configPath: getConfigPath(),
+            error: { code: 'OAUTH_EXPIRED', message },
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.error(c.red('✗') + ` ${message}`);
+    }
+    return EXIT_BUSINESS_ERROR;
+  }
+
+  try {
+    // 调 GET /v1/usage 实时校验凭证有效性并获取套餐/配额快照
+    const usage = await getUsage();
+    const authModeLabel =
+      credential.kind === 'oauth'
+        ? 'Browser OAuth'
+        : credential.source === 'env'
+          ? 'API Key (PREVIEWSHIP_API_KEY)'
+          : 'API Key';
+
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            success: true,
+            authenticated: true,
+            authMode: authModeLabel,
+            authKind: credential.kind,
+            ...(credential.kind === 'oauth'
+              ? { expiresAt: credential.expiresAt, scope: credential.scope || 'cli:full' }
+              : { apiKeyPrefix: `${credential.token.substring(0, 12)}...` }),
+            serverUrl,
+            configPath: getConfigPath(),
+            usage,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`Auth mode:   ${authModeLabel}`);
+      if (credential.kind === 'oauth') {
+        console.log(`Expires at:  ${credential.expiresAt || 'unknown'}`);
+        if (credential.scope) {
+          console.log(`Scope:       ${credential.scope}`);
+        }
+      } else {
+        console.log(`API Key:     ${credential.token.substring(0, 12)}...`);
+      }
+      console.log(`Server:      ${serverUrl}`);
+      console.log(`Config file: ${getConfigPath()}`);
+      if (usage.plan || usage.accountType) {
+        const planText = usage.businessLimitsApplied === false
+          ? 'INTERNAL (Unlimited commercial quota)'
+          : (usage.subscriptionPlan || usage.plan || 'FREE');
+        console.log(`Plan:        ${planText}`);
+      }
+      console.log('');
+      console.log(formatUsageOutput(usage));
+    }
+    return EXIT_SUCCESS;
+  } catch (err) {
+    return printCommandError(err, json);
+  }
 }
 
 // ========== 帮助文本 ==========
@@ -453,8 +926,11 @@ ${c.bold('Usage:')}
   previewship <command> [options]
 
 ${c.bold('Commands:')}
-  login              Set your API Key
+  login              Sign in via browser PKCE OAuth (30-day session) and auto-claim guest previews
+  claim [path]       Claim active 24h guest previews from this directory (or --all)
+  logout             Revoke Browser OAuth session and clear local credentials
   deploy [path]      Auto-detect static output, or deploy a directory, HTML, Markdown, PDF, JSX or TSX file
+  arena              Deploy & compare 2-6 parallel builds side-by-side in one Worktree Arena link
   status <id>        Check deployment status
   deployments list   List deployment history
   projects list      List projects
@@ -470,28 +946,30 @@ ${c.bold('Commands:')}
   projects delete <id> --confirm <project-name>
                      Delete a project and its preview URL
   usage              Show quota usage
-  whoami             Show current configuration
+  whoami             Verify credentials, show auth mode, expiry, and plan quota snapshot
+
+${c.bold('Login / Claim options:')}
+  --key, -k <key>    Save an explicit API Key (ps_live_...) instead of browser login
+  --no-browser       Print authorization URL without auto-opening a browser (SSH/headless)
+  --claim-all        Auto-claim all active guest previews across directories after login
+  --all              With claim: claim all active guest previews; with logout: also clear saved API Key
 
 ${c.bold('Deploy options:')}
   -n, --name <name>  Project name (default: directory name)
+  --worktree         Derive deterministic <repo>-<branch> project name from Git worktree
+  --gh-pr [<pr>]     Post the preview link as a GitHub PR comment via gh CLI (non-blocking)
   --exclude <glob>   Additional exclude patterns (repeatable)
   --public           Publish as public; clears an existing project password
-  --password <pass>  Apply Pro password access before publishing (6-100 chars; requires API Key)
-  --require-auth     Require API Key and disable 24h anonymous preview fallback (for strict CI)
+  --password <pass>  Apply Pro password access before publishing (6-100 chars; requires auth)
+  --require-auth     Require authentication and disable 24h anonymous preview fallback (for strict CI)
   --json             Output as JSON
   --no-clipboard     Don't copy URL to clipboard
 
-${c.bold('Project options:')}
-  --public           Set project access to public and clear any existing password
-  --password <pass>  Set project access to password protected
-  --confirm <name>   Confirm destructive actions by project name
-
-${c.bold('Deployment list options:')}
-  --status <status>  ALL, READY, SUPERSEDED, FAILED, EXPIRED, BLOCKED...
-  -q, --query <text> Search by project name or preview URL
-  --days <n>         Only show deployments from the last n days
-  --page <n>         Page number, starting from 0
-  --size <n>         Page size, max 100
+${c.bold('Arena options:')}
+  --entry "<Label>=<pathOrUrl>"
+                     Entry to compare (repeat 2-6 times; URLs restricted to *.previewship.net/.cc)
+  -n, --name <name>  Arena project name
+  --json             Output as JSON
 
 ${c.bold('Global options:')}
   --json             JSON output (auto-enabled in CI)
@@ -499,32 +977,59 @@ ${c.bold('Global options:')}
   --version, -v      Show version
 
 ${c.bold('Environment variables:')}
-  PREVIEWSHIP_API_KEY     API Key (overrides config file)
+  PREVIEWSHIP_API_KEY     API Key (highest priority; overrides saved config)
   PREVIEWSHIP_SERVER_URL  Server URL (overrides config file)
 
 ${c.bold('Get started:')}
   # Instant 24h preview without an API Key (re-running from the same folder updates the same URL):
   previewship deploy ./dist
-  previewship deploy ./report.html
-  previewship deploy ./README.md
-  previewship deploy ./document.pdf
+  previewship deploy --worktree --gh-pr
 
-  # Or sign in for persistent projects, custom slugs, and password protection:
-  1. Get an API Key at ${c.cyan('https://previewship.com')}
-  2. previewship login
-  3. previewship deploy ./dist
+  # One-click browser sign-in (auto-claims active 24h previews in this workspace):
+  previewship login
+
+  # Compare parallel agent worktrees side-by-side:
+  previewship arena --entry "Claude=../wt-a/dist" --entry "Codex=../wt-b/dist"
 
 ${c.bold('Documentation:')} ${c.cyan('https://previewship.com/docs')}
 `.trim();
 
 // ========== 工具函数 ==========
 
+/** 判断字符串是否像 GitHub PR 标识符（纯数字、#数字或 GitHub PR URL），避免误吞本地路径 */
+function looksLikePrRef(value: string): boolean {
+  return /^(?:#?\d+|https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+(?:\/.*)?)$/.test(value.trim());
+}
+
+/** 解析 --gh-pr [<pr>] 或 --gh-pr=<pr> 参数 */
+function parseGhPrOption(args: string[]): { enabled: boolean; pr?: string; consumedValueIndex?: number } {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith('--gh-pr=')) {
+      const value = arg.slice('--gh-pr='.length).trim();
+      return { enabled: true, pr: value || undefined };
+    }
+    if (arg === '--gh-pr') {
+      const next = args[i + 1];
+      if (next && !next.startsWith('-') && looksLikePrRef(next)) {
+        return { enabled: true, pr: next.replace(/^#/, ''), consumedValueIndex: i + 1 };
+      }
+      return { enabled: true };
+    }
+  }
+  return { enabled: false };
+}
+
 /** 从参数中获取 --flag value 形式的值 */
 function getArgValue(args: string[], flag: string): string | undefined {
-  const idx = args.indexOf(flag);
-  if (idx >= 0 && idx + 1 < args.length) {
-    const value = args[idx + 1];
-    return value.startsWith('-') ? undefined : value;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === flag && i + 1 < args.length) {
+      const value = args[i + 1];
+      return value.startsWith('-') ? undefined : value;
+    }
+    if (args[i].startsWith(`${flag}=`)) {
+      return args[i].slice(flag.length + 1);
+    }
   }
   return undefined;
 }
@@ -548,26 +1053,31 @@ function requiredNumber(value: string | undefined, usage: string): number {
   return parsed;
 }
 
-/** 获取所有 --flag value 形式的值 */
+/** 获取所有 --flag value 或 --flag=value 形式的值 */
 function getAllArgValues(args: string[], flag: string): string[] {
   const values: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === flag && i + 1 < args.length) {
       values.push(args[i + 1]);
       i++; // 跳过值
+    } else if (args[i].startsWith(`${flag}=`)) {
+      values.push(args[i].slice(flag.length + 1));
     }
   }
   return values;
 }
 
 /** 获取第一个非 flag 参数 */
-function getPositionalArg(args: string[]): string | undefined {
+function getPositionalArg(args: string[], extraSkipIndex?: number): string | undefined {
   const skipNext = new Set([
     '--name', '-n', '--exclude', '--key', '-k', '--server',
     '--status', '--query', '-q', '--days', '--page', '--size',
-    '--confirm', '--password',
+    '--confirm', '--password', '--timeout', '--entry',
   ]);
   for (let i = 0; i < args.length; i++) {
+    if (i === extraSkipIndex) {
+      continue;
+    }
     if (skipNext.has(args[i])) {
       i++; // 跳过带值的 flag
       continue;
@@ -724,10 +1234,10 @@ async function copyToClipboard(text: string): Promise<void> {
   const { execFile } = await import('node:child_process');
   return new Promise((resolve, reject) => {
     const proc = process.platform === 'darwin'
-      ? execFile('pbcopy', [], (err) => err ? reject(err) : resolve())
+      ? execFile('pbcopy', [], (err) => (err ? reject(err) : resolve()))
       : process.platform === 'win32'
-        ? execFile('clip', [], (err) => err ? reject(err) : resolve())
-        : execFile('xclip', ['-selection', 'clipboard'], (err) => err ? reject(err) : resolve());
+        ? execFile('clip', [], (err) => (err ? reject(err) : resolve()))
+        : execFile('xclip', ['-selection', 'clipboard'], (err) => (err ? reject(err) : resolve()));
     proc.stdin?.write(text);
     proc.stdin?.end();
   });
@@ -746,7 +1256,7 @@ async function main() {
       console.log(HELP_TEXT);
       process.exit(EXIT_SUCCESS);
     }
-    console.log('1.1.0');
+    console.log(CLI_VERSION);
     process.exit(EXIT_SUCCESS);
   }
 
@@ -762,8 +1272,17 @@ async function main() {
     case 'login':
       exitCode = await cmdLogin(args);
       break;
+    case 'claim':
+      exitCode = await cmdClaim(args);
+      break;
+    case 'logout':
+      exitCode = await cmdLogout(args);
+      break;
     case 'deploy':
       exitCode = await cmdDeploy(args);
+      break;
+    case 'arena':
+      exitCode = await cmdArena(args);
       break;
     case 'status':
       exitCode = await cmdStatus(args);
@@ -778,7 +1297,7 @@ async function main() {
       exitCode = await cmdUsage(args);
       break;
     case 'whoami':
-      exitCode = cmdWhoami();
+      exitCode = await cmdWhoami(args);
       break;
     default:
       console.error(c.red(`Unknown command: ${command}`));

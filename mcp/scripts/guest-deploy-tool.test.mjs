@@ -269,7 +269,7 @@ test('MCP package.json 与 server.json 版本及可选 API Key 契约校验', as
   const pkg = JSON.parse(await readFile(path.resolve('package.json'), 'utf-8'));
   const serverJson = JSON.parse(await readFile(path.resolve('server.json'), 'utf-8'));
 
-  assert.equal(pkg.version, '1.1.0');
+  assert.equal(pkg.version, '1.2.0');
   assert.equal(pkg.devDependencies.previewship, 'file:../cli');
   assert.equal(serverJson.version, pkg.version);
   assert.equal(serverJson.packages[0].version, pkg.version);

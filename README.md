@@ -43,19 +43,19 @@ PreviewShip provides four open-source client packages:
 
 | Package | npm | Description |
 |---------|-----|-------------|
-| [CLI](#cli) | [`previewship`](https://www.npmjs.com/package/previewship) | Deploy frontend build output, HTML, Markdown, or PDF from the terminal |
-| [MCP Server](#mcp-server) | [`previewship-mcp`](https://www.npmjs.com/package/previewship-mcp) | Native deploy tool for Claude Code, Cursor, Windsurf, and MCP agents |
+| [CLI](#cli) | [`previewship`](https://www.npmjs.com/package/previewship) | Deploy frontend build output, single `.tsx`/HTML/Markdown/PDF, multi-worktree previews (`--worktree`), Worktree Arena (`arena`), and `--gh-pr` comments |
+| [MCP Server](#mcp-server) | [`previewship-mcp`](https://www.npmjs.com/package/previewship-mcp) | Native deploy tool + offline-QR `ui://previewship/deploy-card` MCP Apps card for Antigravity, Orca, Claude Code, Cursor, Windsurf, and MCP agents |
 | [VS Code Extension](#vs-code--cursor-extension) | [Marketplace](https://marketplace.visualstudio.com/items?itemName=previewship.previewship) | One-click deploy build output or active HTML/Markdown/PDF files from your editor |
-| [Agent Skills](#agent-skills) | GitHub / `npx skills` | Installable skills for Codex and Claude Code workflows, including high-fidelity chat sharing |
+| [Agent Skills & Plugin](#agent-skills) | GitHub / `npx skills` / `plugins/previewship` | Universal `previewship` deploy skill for all ADEs + Antigravity plugin + sanitized session-sharing skills |
 
 ## Deployment Methods
 
 | Method | Command / Action | Best For |
 |--------|-----------------|----------|
-| CLI | `npx previewship deploy ./dist`, `./report.html`, `./README.md`, or `./report.pdf` | Terminal, scripts, CI/CD, frontend builds, documents |
-| MCP Server | Say "build the app, deploy the dist folder to PreviewShip" in AI chat | Claude Code, Cursor, Windsurf, agent workflows |
+| CLI | `npx previewship deploy ./dist`, `--worktree --gh-pr`, or `previewship arena` | Terminal, ADE worktrees, CI/CD, frontend builds, documents, side-by-side agent comparisons |
+| MCP Server | `https://api.previewship.com/mcp` or `npx -y previewship-mcp` | Google Antigravity, Orca, T3Code, Claude Code, Cursor, Windsurf, MCP Apps hosts |
 | VS Code / Cursor Extension | Command Palette → `PreviewShip: Deploy Workspace, HTML, Markdown, or PDF File` | Editor-first workflow, build folders, active HTML/Markdown/PDF files |
-| Agent Skill | `$share-codex-chat` / `$share-claude-code-chat` | Publish Codex or Claude Code conversations as shareable high-fidelity chat pages |
+| Agent Skill | `previewship`, `share-antigravity-session`, `share-codex-chat`, `share-claude-code-chat` | Universal zero-key ADE deployment, Worktree Arena, and sanitized session sharing |
 | Web Console | Upload zip/html/markdown/pdf or paste HTML at [previewship.com](https://previewship.com) | Zero-tool deployment |
 
 Each project keeps one fixed preview URL. Public and password-protected publishing are available through the same deployment flow; password protection is a Pro feature.
@@ -97,20 +97,24 @@ One-command deploy from any terminal. Supports JSON output for AI agents and CI 
 ### Quick Start
 
 ```bash
-# Set your API Key
-npx previewship login --key ps_live_YOUR_KEY
-
-# Deploy a directory
+# Zero-key instant 24h preview (no signup or API Key required)
 npx previewship deploy ./dist
-
-# Deploy a single HTML file
+npx previewship deploy ./Chart.tsx
 npx previewship deploy ./report.html
-
-# Deploy a Markdown document
 npx previewship deploy ./README.md
-
-# Deploy a PDF document
 npx previewship deploy ./report.pdf
+
+# Multi-worktree deterministic URL + non-blocking GitHub PR comment
+npx previewship deploy ./dist --worktree --gh-pr
+
+# Compare 2-6 parallel agent worktrees side-by-side in one Worktree Arena URL
+npx previewship arena --entry "Claude=../wt-a/dist" --entry "Codex=../wt-b/dist"
+
+# One-click Browser PKCE login (30-day session, auto-claims active 24h previews in current workspace)
+npx previewship login
+
+# Or explicit API Key for CI pipelines
+npx previewship login --key ps_live_YOUR_KEY
 ```
 
 For zipped uploads or directory deploys, deploy the static build artifact, not the raw source project. Run your framework build first, then deploy folders such as `dist`, `build`, `out`, `public`, or a zip containing `index.html` and its assets. Do not upload a source-code zip with `package.json`, `src/`, and `node_modules` and expect PreviewShip to build it.
@@ -119,13 +123,16 @@ For zipped uploads or directory deploys, deploy the static build artifact, not t
 
 | Command | Description |
 |---------|-------------|
-| `previewship login [--key KEY]` | Set API Key for authentication |
-| `previewship deploy [path] [-n name] [--json]` | Deploy a directory, single HTML, Markdown, or PDF document and get a preview URL |
+| `previewship login [--no-browser] [--claim-all] [--key KEY]` | One-click Browser PKCE OAuth login (30-day session) with automatic guest preview claiming, or explicit `--key` setup |
+| `previewship claim [path] [--all]` | Claim active 24h guest previews from the current workspace or all workspaces |
+| `previewship logout [--all]` | Revoke Browser OAuth session and clear local OAuth credentials |
+| `previewship deploy [path] [-n name] [--worktree] [--gh-pr [pr]] [--json]` | Deploy a directory or single `.tsx`/HTML/Markdown/PDF file (zero-key 24h guest mode by default) |
+| `previewship arena --entry "Label=pathOrUrl" ... [-n name] [--json]` | Deploy & compare 2–6 parallel builds side-by-side in a self-contained Worktree Arena page |
 | `previewship status <id> [--json]` | Check deployment status by ID |
 | `previewship deployments list [--status READY] [--days 30]` | List deployment history and rollback availability |
 | `previewship projects list|get|delete|redeploy|access|versions|rollback` | Manage projects, public/password access, paginated retained versions, asynchronous rollback, and expired-link recovery |
 | `previewship usage [--json]` | Show remaining deployment quota |
-| `previewship whoami` | Display current configuration |
+| `previewship whoami [--json]` | Verify credentials via `/v1/usage`, show auth mode, OAuth expiry, and plan quota snapshot |
 
 ### Options
 
@@ -180,7 +187,23 @@ Use `updateProjectAccess(projectId, { visibility: 'PUBLIC' })` to clear an exist
 
 ## Agent Skills
 
-Installable skills make PreviewShip available as an agent-native workflow, not just a deployment command. The included `share-codex-chat` and `share-claude-code-chat` skills turn AI coding conversations into high-fidelity HTML pages and deploy them to PreviewShip, so users can share debugging sessions, implementation reviews, tool timelines, and AI-generated work without taking screenshots.
+Installable skills make PreviewShip available across **Orca, T3Code, Google Antigravity, Conductor, Superset, Claude Code, OpenAI Codex, Cursor, and OpenCode**—starting with zero-key 24h guest previews and one-click `npx previewship login` claiming.
+
+### Install Universal PreviewShip Skill (All ADEs)
+
+```bash
+npx skills add blockdancez/PreviewShip --skill previewship -g --yes
+```
+
+For Google Antigravity, you can also load the native plugin bundle at [`plugins/previewship/`](plugins/previewship/) (includes Remote MCP `https://api.previewship.com/mcp`, the universal `previewship` skill, and `share-antigravity-session`).
+
+### Install Share Antigravity Session
+
+```bash
+npx skills add blockdancez/PreviewShip --skill share-antigravity-session -g --yes
+```
+
+Exports visible Antigravity Markdown Artifacts (`plan.md`, `walkthrough.md`) and visible `transcript.jsonl` turns into a sanitized, zero-CDN HTML page (stripping system prompts, hidden reasoning, raw tool env output, and secrets).
 
 ### Install Share Codex Chat
 
@@ -202,26 +225,26 @@ Then use it inside Codex:
 $share-codex-chat 分享当前 Codex 对话
 ```
 
-The skill preserves visible Codex UI elements such as user bubbles, assistant replies, uploaded image thumbnails, plugin mentions, collapsed processing details, file cards, and edited-file summaries. It filters hidden system/developer context and deploys the generated HTML through the PreviewShip CLI.
+The skill preserves visible Codex UI elements such as user bubbles, assistant replies, uploaded image thumbnails, plugin mentions, collapsed processing details, file cards, and edited-file summaries. It filters hidden system/developer context and deploys the generated HTML through the PreviewShip CLI (zero-key 24h guest preview or logged-in persistent URL).
 
 ### Install Share Claude Code Chat
 
 Global install:
 
 ```bash
-npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex -g --yes
+npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code -g --yes
 ```
 
 Project-local install, run from the project root:
 
 ```bash
-npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a codex --yes
+npx skills add blockdancez/PreviewShip --skill share-claude-code-chat -a claude-code --yes
 ```
 
-Then use it inside Codex:
+Then use it inside Claude Code:
 
 ```text
-$share-claude-code-chat 分享 Claude Code 对话
+/share-claude-code-chat 分享 Claude Code 对话
 ```
 
 The skill reads Claude Code JSONL sessions from `~/.claude/projects`, renders visible messages and safe tool activity as a polished share page, hides reasoning and raw tool outputs, and deploys the generated HTML through the PreviewShip CLI.
@@ -348,10 +371,10 @@ cursor --install-extension previewship-0.1.8.vsix
 
 ## Getting Started
 
-1. **Register** a free account at [previewship.com](https://previewship.com)
-2. **Create an API Key** from the console → API Keys page
-3. **Deploy** using any method above
-4. **Share** the preview link with your team
+1. **Instant 24h Guest Preview (Zero Key)**: Run `npx previewship deploy ./dist` (or connect `https://api.previewship.com/mcp` / `npx -y previewship-mcp`) right away—no signup or API Key required.
+2. **Keep Permanently with One Click**: Run `npx previewship login` (Browser PKCE OAuth) to sign in and automatically claim active 24h guest previews from your workspace, or open the returned `Claim URL`.
+3. **Optional Paid Delivery Upgrades**: Free includes `1` permanent project / `15 MB`; unlock a `$3.90` 30-Day Single Project Pass or `$8.10/mo` Pro (`20` projects / `50 MB` / password protection & client review feedback) at [previewship.com/billing](https://previewship.com/billing).
+4. **Share** the preview link (or Worktree Arena link) with your team.
 
 ## Plans
 
@@ -383,7 +406,7 @@ Important: PreviewShip hosts static artifacts; it does not run `npm install` or 
 
 - **Node.js** ≥ 20.0.0 (for CLI and MCP)
 - **VS Code** ≥ 1.85.0 (for extension)
-- An API Key from [previewship.com](https://previewship.com)
+- No API Key required for 24h guest previews; run `npx previewship login` (or set `PREVIEWSHIP_API_KEY`) for persistent projects and management commands
 
 ## Links
 
