@@ -245,8 +245,8 @@ Yes. Use `list_projects` to inspect projects, then `delete_project` with the exa
 |------|------|------------|------------|
 | Default price | $0 | $8.10/mo | $75.60/yr |
 | Eligible BR/PT regional price | $0 | $5.40/mo | $50.40/yr |
-| Daily Deploys | 5 | 50 | 80 |
-| Monthly Deploys | 20 | 300 | 500 |
+| Daily Deploys | 20 | 100 | 200 |
+| Monthly Deploys | 100 | 1,000 | 2,000 |
 | Hosting | Expires after 3 days | Continuous while subscribed | Continuous while subscribed |
 | Current Hosting Guarantee | 3 days | 1 month, rolling | 12 months, rolling |
 | Version History | 3 retained versions | 10 retained versions | 40 retained versions |

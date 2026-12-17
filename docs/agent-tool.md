@@ -153,10 +153,10 @@ $ previewship deploy ./dist
   "success": false,
   "error": {
     "code": "DAILY_QUOTA_EXCEEDED",
-    "message": "今日部署次数已达上限（5/5），明日重置",
+    "message": "今日部署次数已达上限（20/20），明日重置",
     "details": {
-      "used": 5,
-      "limit": 5,
+      "used": 20,
+      "limit": 20,
       "resetAt": "2026-03-24T00:00:00Z"
     }
   }
@@ -217,8 +217,8 @@ $ previewship status 42
 **人类模式输出（普通客户）：**
 ```
 $ previewship usage
-Daily deploys:   3/5 (2 remaining)
-Monthly deploys: 12/20 (8 remaining)
+Daily deploys:   3/20 (17 remaining)
+Monthly deploys: 12/100 (88 remaining)
 Projects:        1/1 (limit reached)
 ```
 
@@ -245,12 +245,12 @@ Concurrent build safety:    0/3
   "maxUploadMb": 15,
   "daily": {
     "used": 3,
-    "limit": 5,
+    "limit": 20,
     "resetAt": "2026-03-24T00:00:00Z"
   },
   "monthly": {
     "used": 12,
-    "limit": 20,
+    "limit": 100,
     "resetAt": "2026-04-01T00:00:00Z"
   },
   "monthlyUpload": {
@@ -451,7 +451,7 @@ Agent 调用 CLI 时，删除和回滚必须显式传 `--confirm <project-name>`
 {
   "content": [{
     "type": "text",
-    "text": "部署失败: 今日部署次数已达上限（5/5），明日重置。\n\n升级 Pro 获取更多配额: https://previewship.com/billing"
+    "text": "部署失败: 今日部署次数已达上限（20/20），明日重置。\n\n升级 Pro 获取更多配额: https://previewship.com/billing"
   }],
   "isError": true
 }
@@ -517,7 +517,7 @@ Agent 调用 CLI 时，删除和回滚必须显式传 `--confirm <project-name>`
 {
   "content": [{
     "type": "text",
-    "text": "PreviewShip 配额使用情况:\n\n今日部署: 3/5 (剩余 2 次)\n本月部署: 12/20 (剩余 8 次)"
+    "text": "PreviewShip 配额使用情况:\n\n今日部署: 3/20 (剩余 17 次)\n本月部署: 12/100 (剩余 88 次)"
   }]
 }
 ```
@@ -786,8 +786,8 @@ zip: (binary zip data)
     "code": "DAILY_QUOTA_EXCEEDED",
     "message": "今日部署次数已达上限",
     "details": {
-      "used": 5,
-      "limit": 5,
+      "used": 20,
+      "limit": 20,
       "resetAt": "2026-03-24T00:00:00Z"
     }
   }
@@ -834,12 +834,12 @@ zip: (binary zip data)
   "maxUploadMb": 15,
   "daily": {
     "used": 3,
-    "limit": 5,
+    "limit": 20,
     "resetAt": "2026-03-24T00:00:00Z"
   },
   "monthly": {
     "used": 12,
-    "limit": 20,
+    "limit": 100,
     "resetAt": "2026-04-01T00:00:00Z"
   },
   "monthlyUpload": {

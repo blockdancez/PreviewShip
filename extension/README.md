@@ -163,8 +163,8 @@ PreviewShip is a **static file hosting** service and supports:
 |------|------|---------|---------|
 | Default price | $0 | $8.10/mo | $75.60/yr |
 | Eligible BR/PT regional price | $0 | $5.40/mo | $50.40/yr |
-| Daily Deploys | 5 | 50 | 80 |
-| Monthly Deploys | 20 | 300 | 500 |
+| Daily Deploys | 20 | 100 | 200 |
+| Monthly Deploys | 100 | 1,000 | 2,000 |
 | Per-Upload Limit | 15MB | 50MB | 80MB |
 | Hosting | Expires after 3 days | Continuous while subscribed | Continuous while subscribed |
 | Current Hosting Guarantee | 3 days | 1 month, rolling | 12 months, rolling |
@@ -181,7 +181,7 @@ Please ensure the API Key starts with `ps_live_` and has not been revoked. Creat
 Check the `previewship.excludePatterns` setting to ensure large directories like `node_modules` and `.git` are excluded.
 
 ### Deployment Failed: Insufficient quota
-The Free plan is limited to 5 deployments per day and 20 per month. Upgrade to Pro for more quota.
+The Free plan is limited to 20 deployments per day and 100 per month. Upgrade to Pro for more quota.
 
 ### How do I deploy a React/Vue project?
 First, execute `npm run build` in the terminal, then use PreviewShip to deploy the generated `build/`, `dist/`, `out/`, `public/`, or static export directory.

@@ -382,8 +382,8 @@ cursor --install-extension previewship-0.1.8.vsix
 |-|-----:|----------:|----------:|
 | **Price** | $0 | $8.10/mo default offer (was $9/mo) | $75.60/yr default offer (was $84/yr, $6.30/mo) |
 | **Projects** | 1 | 20 | 40 |
-| **Daily Deploys** | 5 | 50 | 80 |
-| **Monthly Deploys** | 20 | 300 | 500 |
+| **Daily Deploys** | 20 | 100 | 200 |
+| **Monthly Deploys** | 100 | 1,000 | 2,000 |
 | **Max Zip Size** | 15 MB | 50 MB | 80 MB |
 | **Hosting** | Expires after 3 days | Continuous while subscribed | Continuous while subscribed |
 | **Current Hosting Guarantee** | 3 days | 1 month, rolling | 12 months, rolling |
