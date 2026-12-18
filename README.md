@@ -96,6 +96,16 @@ One-command deploy from any terminal. Supports JSON output for AI agents and CI 
 
 ### Quick Start
 
+Try a temporary public deployment before configuring an API key:
+
+```bash
+npx previewship deploy ./examples/hello-previewship
+```
+
+When no key is configured, the CLI returns a public Preview URL that expires after 24 hours and a private Claim URL for saving the project. Copy the Preview URL when sending the page to reviewers. Use `--require-auth` in CI if a missing key should fail the deploy with exit code 2.
+
+For account-managed deployments, configure an API key first:
+
 ```bash
 # Zero-key instant 24h preview (no signup or API Key required)
 npx previewship deploy ./dist
