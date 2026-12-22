@@ -134,7 +134,7 @@ Deploy and compare 2–6 parallel agent worktrees or PreviewShip URLs side-by-si
 previewship arena --entry "Claude=../wt-a/dist" --entry "Codex=../wt-b/dist" -n billing-arena --json
 ```
 
-Existing URL entries are strictly restricted to `https://*.previewship.net` and `https://*.previewship.cc`.
+Existing URL entries are strictly restricted to `https://*.previewship.net`, `https://*.previewship.cc`, and `https://*.pvsh.net`.
 
 When no API key is configured (and neither `--require-auth` nor `--password` is passed), `previewship deploy` publishes a 24-hour anonymous preview and prints a `Claim URL` (`https://previewship.com/try#claim=...`). Anonymous session credentials are stored locally in `~/.previewship/guest-sessions.json` (`0600` permissions) so repeated deploys from the same path overwrite the same preview URL in place.
 

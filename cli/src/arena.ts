@@ -10,7 +10,7 @@ export const MIN_ARENA_ENTRIES = 2;
 export const MAX_ARENA_ENTRIES = 6;
 
 /** 允许嵌套的 PreviewShip 自托管预览域名白名单（严禁嵌套任意外部第三方域名防钓鱼） */
-const ALLOWED_PREVIEW_HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:previewship\.net|previewship\.cc)$/i;
+const ALLOWED_PREVIEW_HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:previewship\.net|previewship\.cc|pvsh\.net)$/i;
 
 /** 解析后的单条 Arena 输入参数 */
 export interface ParsedArenaInput {
@@ -51,8 +51,8 @@ function looksLikeUrl(target: string): boolean {
 }
 
 /**
- * 严格校验 Arena 外部 URL 仅允许 https://*.previewship.net 或 https://*.previewship.cc：
- * 拒绝 http://、任意第三方域名、IP 地址、userinfo 绕过（user@host）与非标准端口。
+ * 严格校验 Arena 外部 URL 仅允许 https://*.previewship.net、https://*.previewship.cc 或 https://*.pvsh.net：
+ * 拒绝 http://、裸域、任意第三方域名、IP 地址、userinfo 绕过（user@host）与非标准端口。
  */
 export function validateArenaPreviewUrl(rawUrl: string): string {
   let parsed: URL;
@@ -62,7 +62,7 @@ export function validateArenaPreviewUrl(rawUrl: string): string {
     throw new ApiError(
       400,
       'INVALID_ARENA_URL',
-      `Invalid preview URL "${rawUrl}". Only https://*.previewship.net or https://*.previewship.cc URLs are allowed.`,
+      `Invalid preview URL "${rawUrl}". Only https://*.previewship.net, https://*.previewship.cc, or https://*.pvsh.net URLs are allowed.`,
     );
   }
 
@@ -70,7 +70,7 @@ export function validateArenaPreviewUrl(rawUrl: string): string {
     throw new ApiError(
       400,
       'INVALID_ARENA_URL',
-      `Rejected URL "${rawUrl}": protocol must be https:// and host must belong to *.previewship.net or *.previewship.cc.`,
+      `Rejected URL "${rawUrl}": protocol must be https:// and host must belong to *.previewship.net, *.previewship.cc, or *.pvsh.net.`,
     );
   }
 
@@ -95,7 +95,7 @@ export function validateArenaPreviewUrl(rawUrl: string): string {
     throw new ApiError(
       400,
       'INVALID_ARENA_URL',
-      `Rejected URL "${rawUrl}": host "${hostname}" is not allowed. Worktree Arena only embeds https://*.previewship.net or https://*.previewship.cc URLs.`,
+      `Rejected URL "${rawUrl}": host "${hostname}" is not allowed. Worktree Arena only embeds https://*.previewship.net, https://*.previewship.cc, or https://*.pvsh.net URLs.`,
     );
   }
 

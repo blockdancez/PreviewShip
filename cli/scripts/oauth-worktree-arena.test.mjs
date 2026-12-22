@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { ApiError, parseArenaEntries, validateArenaPreviewUrl } from '../dist/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cliBin = path.resolve(__dirname, '../bin/previewship.mjs');
@@ -610,12 +611,23 @@ test('--worktree 确定性命名、--gh-pr 优雅降级不阻塞 exit 0 与 prev
     assert.equal(plainDeploy.code, 0);
     assert.equal(JSON.parse(plainDeploy.stdout).projectName, 'dist');
 
-    // 3. previewship arena 严格拒绝非法外部 URL / http / userinfo / 少于 2 项
+    // 3. previewship arena 严格拒绝非法外部 URL / http / 裸域 / userinfo / 绕过 / 非法子域 / 少于 2 项
     const beforeRejectCount = state.guestDeploys.length;
     for (const badEntries of [
       ['Evil=https://evil.example.com', 'Ok=https://a.previewship.net'],
       ['Http=http://a.previewship.net', 'Ok=https://b.previewship.net'],
       ['Bypass=https://a.previewship.net@evil.example.com', 'Ok=https://b.previewship.net'],
+      ['HttpPvsh=http://a.pvsh.net', 'Ok=https://demo-site.pvsh.net'],
+      ['BarePvsh=https://pvsh.net', 'Ok=https://demo-site.pvsh.net'],
+      ['EvilPvsh=https://evilpvsh.net', 'Ok=https://demo-site.pvsh.net'],
+      ['SuffixBypass=https://a.pvsh.net.evil.com', 'Ok=https://demo-site.pvsh.net'],
+      ['UserinfoBypass=https://a.pvsh.net@evil.com', 'Ok=https://demo-site.pvsh.net'],
+      ['QueryBypass=https://evil.com/?r=https://a.pvsh.net', 'Ok=https://demo-site.pvsh.net'],
+      ['JsScheme=javascript:alert(1)', 'Ok=https://demo-site.pvsh.net'],
+      ['BadChar=https://bad_sub.pvsh.net', 'Ok=https://demo-site.pvsh.net'],
+      ['LeadingHyphen=https://-bad.pvsh.net', 'Ok=https://demo-site.pvsh.net'],
+      ['TrailingHyphen=https://bad-.pvsh.net', 'Ok=https://demo-site.pvsh.net'],
+      ['CustomPort=https://a.pvsh.net:8443', 'Ok=https://demo-site.pvsh.net'],
       ['OnlyOne=https://a.previewship.net'],
     ]) {
       const args = ['arena', '--json', ...badEntries.flatMap((e) => ['--entry', e])];
@@ -625,6 +637,37 @@ test('--worktree 确定性命名、--gh-pr 优雅降级不阻塞 exit 0 与 prev
       assert.equal(badJson.success, false);
     }
     assert.equal(state.guestDeploys.length, beforeRejectCount, '拒绝非法 Arena 参数前不得发起任何上传');
+
+    // 3b. previewship arena 放行合法 https://*.pvsh.net（含路径）与既有预览域混合对比
+    const pvshArenaRes = await runCli(
+      [
+        'arena',
+        '--entry', 'ShortRoot=https://demo-site.pvsh.net',
+        '--entry', 'ShortPath=https://demo-site.pvsh.net/path',
+        '--entry', 'Classic=https://demo-site.previewship.net/docs',
+        '-n', 'pvsh-url-arena',
+        '--json',
+        '--no-clipboard',
+      ],
+      { cwd: rootDir, env: envNoGh },
+    );
+    assert.equal(pvshArenaRes.code, 0, pvshArenaRes.stderr);
+    const pvshArenaJson = JSON.parse(pvshArenaRes.stdout);
+    assert.equal(pvshArenaJson.success, true);
+    assert.equal(pvshArenaJson.entries.length, 3);
+    assert.deepEqual(
+      pvshArenaJson.entries.map((e) => e.previewUrl),
+      [
+        'https://demo-site.pvsh.net/',
+        'https://demo-site.pvsh.net/path',
+        'https://demo-site.previewship.net/docs',
+      ],
+    );
+
+    // 3c. --help 文案包含 *.pvsh.net 域名说明
+    const helpRes = await runCli(['--help'], { cwd: rootDir, env: envNoGh });
+    assert.equal(helpRes.code, 0, helpRes.stderr);
+    assert.match(helpRes.stdout, /\*\.pvsh\.net/);
 
     // 4. previewship arena 3 个本地目录自动部署并生成 Arena URL（含 claimUrl 与 agentHint）
     const arenaRes = await runCli(
@@ -671,5 +714,64 @@ test('--worktree 确定性命名、--gh-pr 优雅降级不阻塞 exit 0 与 prev
   } finally {
     await mock.close();
     await rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('validateArenaPreviewUrl 与 parseArenaEntries 1:1 放行 https://*.pvsh.net 并拦截全部绕过与非法输入', () => {
+  // 正例：合法 HTTPS 子域（含根路径、子路径、查询串、单字符子域、大小写域名、多级子域与既有域名）
+  const allowedUrls = [
+    ['https://demo-site.pvsh.net', 'https://demo-site.pvsh.net/'],
+    ['https://demo-site.pvsh.net/path', 'https://demo-site.pvsh.net/path'],
+    ['https://demo-site.pvsh.net/path?tab=1#section', 'https://demo-site.pvsh.net/path?tab=1#section'],
+    ['https://a.pvsh.net', 'https://a.pvsh.net/'],
+    ['https://DEMO-Site.PVSH.NET/Preview', 'https://demo-site.pvsh.net/Preview'],
+    ['https://sub.demo-site.pvsh.net', 'https://sub.demo-site.pvsh.net/'],
+    ['https://demo-site.previewship.net/app', 'https://demo-site.previewship.net/app'],
+    ['https://demo-site.previewship.cc', 'https://demo-site.previewship.cc/'],
+  ];
+  for (const [input, expected] of allowedUrls) {
+    assert.equal(validateArenaPreviewUrl(input), expected, `应放行合法预览 URL: ${input}`);
+  }
+
+  // parseArenaEntries 应正确解析并标准化 https://*.pvsh.net 条目
+  const parsed = parseArenaEntries([
+    'Short=https://demo-site.pvsh.net',
+    'WithPath=https://demo-site.pvsh.net/path',
+  ]);
+  assert.deepEqual(parsed, [
+    { label: 'Short', target: 'https://demo-site.pvsh.net/', isUrl: true },
+    { label: 'WithPath', target: 'https://demo-site.pvsh.net/path', isUrl: true },
+  ]);
+
+  // 负例：严防协议降级、裸域、域名前后缀伪造、userinfo、查询串/锚点欺骗、脚本协议、端口与非法子域字符
+  const rejectedUrls = [
+    'http://a.pvsh.net',
+    'https://pvsh.net',
+    'https://previewship.net',
+    'https://previewship.cc',
+    'https://evilpvsh.net',
+    'https://a.evilpvsh.net',
+    'https://a.pvsh.net.evil.com',
+    'https://a.pvsh.net@evil.com',
+    'https://user:pass@a.pvsh.net',
+    'https://evil.com/?r=https://a.pvsh.net',
+    'https://evil.com/#https://a.pvsh.net',
+    'javascript:alert(1)',
+    '//a.pvsh.net',
+    'https://bad_sub.pvsh.net',
+    'https://-bad.pvsh.net',
+    'https://bad-.pvsh.net',
+    'https://a..pvsh.net',
+    'https://a.pvsh.net:8443',
+    'https://a.pvsh.net.',
+    `https://${'a'.repeat(64)}.pvsh.net`,
+    'https://bad!char.pvsh.net',
+  ];
+  for (const badUrl of rejectedUrls) {
+    assert.throws(
+      () => validateArenaPreviewUrl(badUrl),
+      (err) => err instanceof ApiError && err.status === 400 && err.code === 'INVALID_ARENA_URL',
+      `必须拦截非法或绕过 URL: ${badUrl}`,
+    );
   }
 });

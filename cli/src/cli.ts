@@ -967,7 +967,7 @@ ${c.bold('Deploy options:')}
 
 ${c.bold('Arena options:')}
   --entry "<Label>=<pathOrUrl>"
-                     Entry to compare (repeat 2-6 times; URLs restricted to *.previewship.net/.cc)
+                     Entry to compare (repeat 2-6 times; URLs restricted to *.previewship.net/.cc and *.pvsh.net)
   -n, --name <name>  Arena project name
   --json             Output as JSON
 
