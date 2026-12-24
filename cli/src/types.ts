@@ -3,6 +3,9 @@
  * 与后端 PluginApiController 契约对齐
  */
 
+/** 允许配置的预览域名（与后端 PreviewDomainPolicy 对齐） */
+export type PreviewDomain = 'previewship.net' | 'pvsh.net';
+
 // POST /v1/deployments 响应
 export interface CreateDeploymentResponse {
   deploymentId: number;
@@ -10,6 +13,9 @@ export interface CreateDeploymentResponse {
   deploymentSource?: string;
   createdAt: string;
   visibility?: ProjectVisibility;
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
 }
 
 // POST /public/guest/deployments 响应
@@ -37,6 +43,9 @@ export interface DeploymentDetail {
   urlStatus?: 'READY' | 'BLOCKED' | 'EXPIRED' | 'UNAVAILABLE';
   contentRestricted?: boolean;
   previewUrl: string | null;
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
   previewExpiresAt?: string | null;
   errorMessage?: string | null;
   failureCode?: string | null;
@@ -69,12 +78,16 @@ export type ProjectVisibility = 'PUBLIC' | 'PASSWORD' | 'PRIVATE';
 export interface ProjectItem {
   id: number;
   name: string;
+  slug?: string;
   latestDeploymentId: number | null;
   latestDeploymentStatus: DeploymentStatus | null;
   latestDeploymentSource: string | null;
   latestDeployedAt: string | null;
   deploymentCount: number;
   previewUrl: string | null;
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
   previewExpiresAt: string | null;
   projectStatus: string;
   projectVisibility: ProjectVisibility;
@@ -123,6 +136,23 @@ export interface ProjectAccessResponse {
 export interface ProjectAccessUpdate {
   visibility: 'PUBLIC' | 'PASSWORD';
   password?: string;
+}
+
+/** PATCH /v1/projects/{id}/slug 请求体（至少提供 slug 或 previewDomain 之一） */
+export interface UpdateProjectSlugRequest {
+  slug?: string;
+  previewDomain?: PreviewDomain;
+}
+
+/** PATCH /v1/projects/{id}/slug 响应体 */
+export interface UpdateProjectSlugResponse {
+  projectId: number;
+  slug: string;
+  previousSlug?: string;
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
+  previewUrl: string;
 }
 
 export interface ProjectVersion {
@@ -231,6 +261,8 @@ export interface DeployOptions {
   visibility?: Extract<ProjectVisibility, 'PUBLIC' | 'PASSWORD'>;
   /** PASSWORD 发布所需密码，长度 6～100 */
   password?: string;
+  /** 可选预览域名（previewship.net 或 pvsh.net）；不传时保持已有项目域名不覆盖 */
+  previewDomain?: string;
   /** 强制要求配置 API Key 或登录态，禁用无凭证时的 24h 匿名发布降级（适用于严格 CI） */
   requireAuth?: boolean;
   /** 未显式传 projectName 时，按当前 Git 仓库名 + 分支/worktree 生成确定性项目名 */
@@ -253,6 +285,9 @@ export interface DeployResult {
   projectName?: string;
   slug?: string;
   previewUrl?: string;
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
   status?: DeploymentStatus;
   urlStatus?: 'READY' | 'BLOCKED' | 'EXPIRED' | 'UNAVAILABLE';
   fileCount?: number;

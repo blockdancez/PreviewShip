@@ -54,6 +54,16 @@ export {
   MIN_ARENA_ENTRIES,
   MAX_ARENA_ENTRIES,
 } from './arena.js';
+export {
+  DEFAULT_PREVIEW_DOMAIN,
+  SHORT_PREVIEW_DOMAIN,
+  PREVIEW_DOMAINS,
+  PRICING_URL,
+  hasControlChars,
+  normalizePreviewDomain,
+  parseRequiredPreviewDomain,
+  resolvePreviewDomain,
+} from './preview-domain.js';
 export { packDirectory, DEFAULT_EXCLUDE_PATTERNS } from './zipper.js';
 export { ApiClient } from './api-client.js';
 export type { ApiClientAuth } from './api-client.js';
@@ -74,6 +84,7 @@ export type {
   DeploymentListResponse,
   DeploymentStatus,
   ContentRiskReview,
+  PreviewDomain,
   ProjectAccessResponse,
   ProjectAccessUpdate,
   ProjectItem,
@@ -83,6 +94,8 @@ export type {
   ProjectVisibility,
   RedeployLatestResponse,
   RollbackProjectVersionResponse,
+  UpdateProjectSlugRequest,
+  UpdateProjectSlugResponse,
   UsageResponse,
   QuotaInfo,
   CreateDeploymentResponse,

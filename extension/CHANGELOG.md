@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0] - 2026-12-24
+
+### Added
+- 新增 `previewship.previewDomain` 配置项（支持 `""` 自动保留已有项目域名、`previewship.net` 标准官方预览域与 `pvsh.net` Pro 专属短域）
+- 新增 `PreviewShip: Select Preview Domain`（`previewship.selectDomain`）命令，支持通过 QuickPick 一键切换默认预览域名，不打断常规一键部署体验
+- 支持 `POST /v1/deployments` 按配置透传或省略 `previewDomain`，并在打包前拦截非法配置值
+- 命中 `403 DOWNGRADE_NOT_ALLOWED` 时提供 `View Pricing` 与 `Reset to Default Domain` 双按钮快捷恢复
+
 ## [1.0.13] - 2026-12-02
 
 ### Fixed

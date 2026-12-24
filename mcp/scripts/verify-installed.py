@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory() as directory:
             return rpc('tools/call', {'name':name,'arguments':args})
         try:
             negotiated = rpc('initialize',{'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'offline-fixture','version':'1'}})
-            assert negotiated['serverInfo']['version'] == '1.2.0'
+            assert negotiated['serverInfo']['version'] == '1.3.0'
             rpc('notifications/initialized',{},True)
             tools_list = rpc('tools/list',{})['tools']
             assert {'deploy_preview','update_project_slug'} <= {x['name'] for x in tools_list}

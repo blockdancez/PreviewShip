@@ -3,11 +3,17 @@
  * 与后端 PluginApiController 契约对齐
  */
 
+/** 允许配置的预览域名（与后端 PreviewDomainPolicy 对齐） */
+export type PreviewDomain = 'previewship.net' | 'pvsh.net';
+
 // POST /v1/deployments 响应
 export interface CreateDeploymentResponse {
   deploymentId: number;
   status: string;
   deploymentSource?: string;
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
   createdAt: string;
 }
 
@@ -20,6 +26,9 @@ export interface DeploymentDetail {
   urlStatus?: 'READY' | 'BLOCKED' | 'EXPIRED' | 'UNAVAILABLE';
   contentRestricted?: boolean;
   previewUrl: string | null;
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
   errorMessage: string | null;
   failureCode?: string | null;
   contentRisk?: ContentRiskReview | null;

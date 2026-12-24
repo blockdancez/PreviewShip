@@ -1,9 +1,11 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { deploy, GUEST_AGENT_HINT } from './deployer.js';
+import { getServerUrl, resolveAuthCredential } from './config.js';
+import { resolvePreviewDomain, SHORT_PREVIEW_DOMAIN } from './preview-domain.js';
 import { sanitizeSlugPart } from './worktree.js';
 import { ApiError } from './types.js';
-import type { DeployResult } from './types.js';
+import type { DeployResult, PreviewDomain } from './types.js';
 
 /** Arena 最小与最大对比分支数 */
 export const MIN_ARENA_ENTRIES = 2;
@@ -33,6 +35,9 @@ export interface ArenaResult {
   projectName?: string;
   deploymentId?: number;
   previewUrl?: string;
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
   isGuest?: boolean;
   expiresAt?: string;
   claimUrl?: string;
@@ -480,9 +485,20 @@ export function buildArenaHtml(title: string, entries: ResolvedArenaEntry[]): st
 export async function deployArena(options: {
   entries: string[];
   projectName?: string;
+  previewDomain?: string;
   requireAuth?: boolean;
   onProgress?: (message: string) => void;
 }): Promise<ArenaResult> {
+  // 前置校验域名与游客短域限制，避免在部分本地条目上传后才失败
+  const previewDomain = resolvePreviewDomain(options.previewDomain);
+  if (!resolveAuthCredential(getServerUrl()) && previewDomain === SHORT_PREVIEW_DOMAIN) {
+    throw new ApiError(
+      403,
+      'DOWNGRADE_NOT_ALLOWED',
+      'Short preview domain "pvsh.net" requires signing in with a Pro or internal account. Run "previewship login" or set PREVIEWSHIP_API_KEY.',
+    );
+  }
+
   const parsedEntries = parseArenaEntries(options.entries);
   const arenaName =
     options.projectName?.trim() || `${sanitizeSlugPart(path.basename(process.cwd()), 40) || 'worktree'}-arena`;
@@ -510,6 +526,7 @@ export async function deployArena(options: {
         path: item.target,
         projectName: entryProjectName,
         source: 'CLI',
+        previewDomain,
         requireAuth: options.requireAuth,
       });
     } catch (err) {
@@ -550,6 +567,7 @@ export async function deployArena(options: {
     inline: { format: 'html', source: arenaHtml },
     projectName: arenaName,
     source: 'CLI',
+    previewDomain,
     requireAuth: options.requireAuth,
   });
 
@@ -570,6 +588,9 @@ export async function deployArena(options: {
     projectName: arenaDeploy.projectName || arenaName,
     deploymentId: arenaDeploy.deploymentId,
     previewUrl: arenaDeploy.previewUrl,
+    ...(arenaDeploy.previewDomain ? { previewDomain: arenaDeploy.previewDomain } : {}),
+    ...(arenaDeploy.effectivePreviewDomain ? { effectivePreviewDomain: arenaDeploy.effectivePreviewDomain } : {}),
+    ...(typeof arenaDeploy.shortDomainUnlocked === 'boolean' ? { shortDomainUnlocked: arenaDeploy.shortDomainUnlocked } : {}),
     ...(arenaDeploy.isGuest
       ? {
           isGuest: true,

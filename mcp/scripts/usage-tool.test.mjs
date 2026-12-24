@@ -23,12 +23,14 @@ test('MCP show_usage 覆盖新内部 false+null、旧内部 false+数字、客�
           const usageFormatPath = path.resolve('../cli/src/usage-format.ts');
           const errorsPath = path.resolve('../cli/src/errors.ts');
           const typesPath = path.resolve('../cli/src/types.ts');
+          const previewDomainPath = path.resolve('../cli/src/preview-domain.ts');
           builder.onResolve({ filter: /^previewship$/ }, () => ({ path: 'fixture', namespace: 'fixture' }));
           builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
             resolveDir: process.cwd(),
             contents: `
               export { formatUsageOutput } from ${JSON.stringify(usageFormatPath)};
               export { formatApiError } from ${JSON.stringify(errorsPath)};
+              export { normalizePreviewDomain, hasControlChars } from ${JSON.stringify(previewDomainPath)};
               import { ApiError } from ${JSON.stringify(typesPath)};
               export { ApiError };
               export const deploy = async () => ({ success: false });

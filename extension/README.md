@@ -107,12 +107,14 @@ Use these links when listing PreviewShip in extension marketplaces, README files
 | `PreviewShip: Deploy Workspace, HTML, Markdown, or PDF File` | Deploy the current workspace; if a supported file is active, you can deploy that file instead |
 | `PreviewShip: Deploy Active HTML, Markdown, or PDF File` | Package the active HTML, Markdown, or PDF file and deploy it directly |
 | `PreviewShip: Show Usage` | View remaining deployment quota |
+| `PreviewShip: Select Preview Domain` | Switch the default preview domain (`Auto`, `previewship.net`, or `pvsh.net`) without slowing down 1-click deploys |
 
 ## Configuration
 
 | Setting | Default Value | Description |
 |------|--------|------|
 | `previewship.serverUrl` | `https://api.previewship.com` | API server address |
+| `previewship.previewDomain` | `""` | Default preview domain: `""` (Auto / keep existing project domain), `previewship.net` (standard official domain), or `pvsh.net` (Pro short domain) |
 | `previewship.excludePatterns` | See below | File patterns to exclude when packaging |
 | `previewship.pollIntervalMs` | `3000` | Interval for polling deployment status (ms) |
 | `previewship.pollTimeoutMs` | `300000` | Polling timeout (ms) |
@@ -168,6 +170,7 @@ PreviewShip is a **static file hosting** service and supports:
 | Per-Upload Limit | 15MB | 50MB | 80MB |
 | Hosting | Expires after 3 days | Continuous while subscribed | Continuous while subscribed |
 | Current Hosting Guarantee | 3 days | 1 month, rolling | 12 months, rolling |
+| Short Preview Domain (`pvsh.net`) | Not included | Included | Included |
 | PreviewShip Watermark | Included | Removed | Removed |
 
 [View full plan comparison](https://previewship.com/billing)

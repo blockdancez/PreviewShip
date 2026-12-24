@@ -25,6 +25,8 @@ test('MCP 工具完整返回审核失败码与结构化整改原因', async () =
           export const getUsage = async () => ({})
           export const getServerUrl = () => 'https://api.previewship.com'
           export const resolveAuthCredential = () => undefined
+          export const hasControlChars = (value) => /[\\u0000-\\u001f\\u007f]/.test(value)
+          export const normalizePreviewDomain = (raw) => raw?.trim()?.toLowerCase() || undefined
           export const updateProjectSlug = async () => { throw new Error('Unexpected rename') }
           const contentRisk = ${JSON.stringify(review)}
           export const deploy = async (options) => options.projectName === 'pending-fixture' ? ({ success: false, deploymentId: 108, status: 'BLOCKED',

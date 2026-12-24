@@ -12,6 +12,7 @@ import {
   saveGuestSession,
 } from './guest-sessions.js';
 import { resolveWorktreeProjectName } from './worktree.js';
+import { resolvePreviewDomain, SHORT_PREVIEW_DOMAIN } from './preview-domain.js';
 import { ApiError } from './types.js';
 import type {
   ClaimGuestSessionOutcome,
@@ -20,6 +21,7 @@ import type {
   DeployResult,
   DeploymentDetail,
   DeploymentListResponse,
+  PreviewDomain,
   ProjectAccessResponse,
   ProjectAccessUpdate,
   ProjectItem,
@@ -27,6 +29,8 @@ import type {
   ProjectsResponse,
   RedeployLatestResponse,
   RollbackProjectVersionResponse,
+  UpdateProjectSlugRequest,
+  UpdateProjectSlugResponse,
   UsageResponse,
 } from './types.js';
 
@@ -81,7 +85,10 @@ export async function deploy(options: DeployOptions = {}): Promise<DeployResult>
   const serverUrl = getServerUrl();
   const credential = resolveAuthCredential(serverUrl);
 
-  // 无认证凭据时：显式 --require-auth 或密码保护模式必须保持报错 NO_API_KEY
+  // 前置校验并规范化预览域名（命令行显式值优先于 PREVIEWSHIP_PREVIEW_DOMAIN；在打包和上传前拦截非法值）
+  const previewDomain = resolvePreviewDomain(options.previewDomain);
+
+  // 无认证凭据时：显式 --require-auth、密码保护或请求 Pro 短域 pvsh.net 必须前置拦截，严禁静默降级
   if (!credential) {
     if (options.requireAuth) {
       throw new ApiError(
@@ -95,6 +102,13 @@ export async function deploy(options: DeployOptions = {}): Promise<DeployResult>
         401,
         'NO_API_KEY',
         'Password-protected previews require authentication. Run "previewship login" or set PREVIEWSHIP_API_KEY environment variable.',
+      );
+    }
+    if (previewDomain === SHORT_PREVIEW_DOMAIN) {
+      throw new ApiError(
+        403,
+        'DOWNGRADE_NOT_ALLOWED',
+        'Short preview domain "pvsh.net" requires signing in with a Pro or internal account. Run "previewship login" or set PREVIEWSHIP_API_KEY.',
       );
     }
   }
@@ -141,12 +155,16 @@ export async function deploy(options: DeployOptions = {}): Promise<DeployResult>
     const created = await client.createDeployment(projectName, zipBuffer, options.source || 'CLI', {
       visibility: options.visibility,
       password: options.password,
+      previewDomain,
     });
     const detail = await pollDeployment(client, created.deploymentId);
     return buildDeployResult(detail, {
       fileCount,
       zipSizeBytes: zipBuffer.length,
       fallbackVisibility: created.visibility,
+      fallbackPreviewDomain: created.previewDomain,
+      fallbackEffectivePreviewDomain: created.effectivePreviewDomain,
+      fallbackShortDomainUnlocked: created.shortDomainUnlocked,
     });
   }
 
@@ -258,6 +276,9 @@ function buildDeployResult(
     fallbackProjectName?: string;
     fallbackSlug?: string;
     fallbackPreviewUrl?: string;
+    fallbackPreviewDomain?: PreviewDomain;
+    fallbackEffectivePreviewDomain?: PreviewDomain;
+    fallbackShortDomainUnlocked?: boolean;
     fallbackVisibility?: DeploymentDetail['visibility'];
     isGuest?: boolean;
     expiresAt?: string;
@@ -265,6 +286,14 @@ function buildDeployResult(
   },
 ): DeployResult {
   const previewUrl = detail.previewUrl || meta.fallbackPreviewUrl || undefined;
+  const resolvedPreviewDomain = detail.previewDomain ?? meta.fallbackPreviewDomain;
+  const resolvedEffectivePreviewDomain = detail.effectivePreviewDomain ?? meta.fallbackEffectivePreviewDomain;
+  const resolvedShortDomainUnlocked = detail.shortDomainUnlocked ?? meta.fallbackShortDomainUnlocked;
+  const domainFields = {
+    ...(resolvedPreviewDomain ? { previewDomain: resolvedPreviewDomain } : {}),
+    ...(resolvedEffectivePreviewDomain ? { effectivePreviewDomain: resolvedEffectivePreviewDomain } : {}),
+    ...(typeof resolvedShortDomainUnlocked === 'boolean' ? { shortDomainUnlocked: resolvedShortDomainUnlocked } : {}),
+  };
   const guestFields = meta.isGuest
     ? {
         isGuest: true as const,
@@ -286,6 +315,7 @@ function buildDeployResult(
       projectName: detail.projectName || meta.fallbackProjectName,
       ...(detail.slug ?? meta.fallbackSlug ? { slug: detail.slug ?? meta.fallbackSlug } : {}),
       previewUrl,
+      ...domainFields,
       status: detail.status,
       urlStatus: detail.urlStatus,
       fileCount: meta.fileCount,
@@ -301,6 +331,7 @@ function buildDeployResult(
     deploymentId: detail.deploymentId,
     ...(detail.projectId ?? meta.fallbackProjectId ? { projectId: detail.projectId ?? meta.fallbackProjectId } : {}),
     ...(detail.slug ?? meta.fallbackSlug ? { slug: detail.slug ?? meta.fallbackSlug } : {}),
+    ...domainFields,
     status: detail.status,
     urlStatus: detail.urlStatus,
     ...guestFields,
@@ -491,8 +522,12 @@ export async function getProject(projectId: number): Promise<ProjectItem> {
   return client.getProject(projectId);
 }
 
-export function updateProjectSlug(id: number, slug: string) {
-  return createClient().updateProjectSlug(id, slug);
+/** 更新项目短链与/或预览域名（兼容旧签名 updateProjectSlug(id, slug) 与对象签名 { slug?, previewDomain? }） */
+export function updateProjectSlug(
+  id: number,
+  slugOrUpdate: string | UpdateProjectSlugRequest,
+): Promise<UpdateProjectSlugResponse> {
+  return createClient().updateProjectSlug(id, slugOrUpdate);
 }
 
 /** 删除项目 */

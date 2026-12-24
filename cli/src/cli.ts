@@ -11,6 +11,7 @@ import {
   redeployProject,
   getProjectAccess,
   updateProjectAccess,
+  updateProjectSlug,
   listProjectVersions,
   rollbackProjectVersion,
 } from './deployer.js';
@@ -26,13 +27,20 @@ import {
 import { loginWithBrowserOAuth, revokeOAuthToken } from './oauth.js';
 import { commentOnGitHubPr } from './worktree.js';
 import { deployArena } from './arena.js';
+import {
+  hasControlChars,
+  parseRequiredPreviewDomain,
+  resolvePreviewDomain,
+} from './preview-domain.js';
 import { ApiError } from './types.js';
 import type {
   ClaimGuestSessionOutcome,
   DeploymentListItem,
+  PreviewDomain,
   ProjectAccessResponse,
   ProjectItem,
   ProjectVersion,
+  UpdateProjectSlugResponse,
 } from './types.js';
 import { formatApiError, formatErrorJson } from './errors.js';
 import { formatUsageOutput } from './usage-format.js';
@@ -43,7 +51,7 @@ const EXIT_SUCCESS = 0;
 const EXIT_BUSINESS_ERROR = 1;
 const EXIT_CONFIG_ERROR = 2;
 const EXIT_NETWORK_ERROR = 3;
-const CLI_VERSION = '1.2.0';
+const CLI_VERSION = '1.3.0';
 const BILLING_URL = 'https://previewship.com/billing';
 
 /** 是否 JSON 输出模式 */
@@ -437,17 +445,23 @@ async function cmdLogout(args: string[]): Promise<number> {
 async function cmdDeploy(args: string[]): Promise<number> {
   const json = isJsonMode(args);
 
-  // 解析参数（--gh-pr 可选跟 PR 编号/URL，但绝不误吞紧随其后的本地路径）
-  const ghPrOpt = parseGhPrOption(args);
-  const deployPath = getPositionalArg(args, ghPrOpt.consumedValueIndex);
-  const projectName = getArgValue(args, '--name') || getArgValue(args, '-n');
-  const extraExcludes = getAllArgValues(args, '--exclude');
-  const publicAccess = args.includes('--public');
-  const password = getArgValue(args, '--password');
-  const requireAuth = args.includes('--require-auth');
-  const worktree = args.includes('--worktree');
-
   try {
+    // 严格解析 --domain（拒绝缺值、空串、吞噬后续 flag 及非法域名），在任何打包与网络操作前 fail-fast
+    const domainOpt = parseStrictOption(args, '--domain', 'Use --domain <previewship.net|pvsh.net>.');
+    const previewDomain = domainOpt.present
+      ? parseRequiredPreviewDomain(domainOpt.value)
+      : resolvePreviewDomain(undefined);
+
+    // 解析参数（--gh-pr 可选跟 PR 编号/URL，但绝不误吞紧随其后的本地路径）
+    const ghPrOpt = parseGhPrOption(args);
+    const deployPath = getPositionalArg(args, ghPrOpt.consumedValueIndex);
+    const projectName = getArgValue(args, '--name') || getArgValue(args, '-n');
+    const extraExcludes = getAllArgValues(args, '--exclude');
+    const publicAccess = args.includes('--public');
+    const password = getArgValue(args, '--password');
+    const requireAuth = args.includes('--require-auth');
+    const worktree = args.includes('--worktree');
+
     if (args.includes('--build')) throw new Error('Run your build locally, then deploy its static output.');
     if (publicAccess && args.includes('--password')) {
       throw new Error('Use either --public or --password, not both.');
@@ -465,6 +479,7 @@ async function cmdDeploy(args: string[]): Promise<number> {
       excludePatterns: extraExcludes.length > 0 ? extraExcludes : undefined,
       visibility: publicAccess ? 'PUBLIC' : password ? 'PASSWORD' : undefined,
       password,
+      previewDomain,
       requireAuth,
       worktree,
     });
@@ -503,6 +518,10 @@ async function cmdDeploy(args: string[]): Promise<number> {
         console.log(c.green('✓') + ' Deployment successful!');
         console.log('');
         console.log(c.bold('Preview URL: ') + c.cyan(result.previewUrl!));
+        const activeDomain = result.effectivePreviewDomain || result.previewDomain;
+        if (activeDomain) {
+          console.log(c.bold('Domain: ') + activeDomain);
+        }
         console.log(c.bold('Access: ') + (result.visibility || (password ? 'PASSWORD' : publicAccess ? 'PUBLIC' : 'unchanged/default')));
       }
       for (const line of formatContentRisk(result.contentRisk, result.status, result.error?.code)) console.log(line);
@@ -561,9 +580,15 @@ async function cmdArena(args: string[]): Promise<number> {
   const requireAuth = args.includes('--require-auth');
 
   try {
+    const domainOpt = parseStrictOption(args, '--domain', 'Use --domain <previewship.net|pvsh.net>.');
+    const previewDomain = domainOpt.present
+      ? parseRequiredPreviewDomain(domainOpt.value)
+      : resolvePreviewDomain(undefined);
+
     const result = await deployArena({
       entries: rawEntries,
       projectName: projectName || undefined,
+      previewDomain,
       requireAuth,
       onProgress: json ? undefined : (msg) => console.log(c.dim(msg)),
     });
@@ -727,6 +752,55 @@ async function cmdProjects(args: string[]): Promise<number> {
         } else {
           console.log(c.green('✓') + ` Redeploy started: #${result.deploymentId}`);
           console.log(`Status: ${formatStatus(result.status)}`);
+        }
+        return EXIT_SUCCESS;
+      }
+      case 'rename': {
+        const usage = 'Usage: previewship projects rename <project-id> [--slug <slug>] [--domain <previewship.net|pvsh.net>] [--json]';
+        const projectId = parseProjectId(subArgs[0], usage);
+        const optionArgs = subArgs.slice(1);
+        const slugOpt = parseStrictOption(optionArgs, '--slug', usage);
+        const domainOpt = parseStrictOption(optionArgs, '--domain', usage);
+
+        let slug: string | undefined;
+        if (slugOpt.present) {
+          if (hasControlChars(slugOpt.value!)) {
+            throw new ApiError(400, 'INVALID_PARAM', 'Project slug contains invalid control characters.');
+          }
+          slug = slugOpt.value!.trim();
+        }
+        const previewDomain: PreviewDomain | undefined = domainOpt.present
+          ? parseRequiredPreviewDomain(domainOpt.value)
+          : undefined;
+
+        if (!slug && !previewDomain) {
+          throw new ApiError(400, 'INVALID_PARAM', `Provide at least --slug or --domain.\n${usage}`);
+        }
+
+        const result = await updateProjectSlug(projectId, {
+          ...(slug ? { slug } : {}),
+          ...(previewDomain ? { previewDomain } : {}),
+        });
+        if (json) {
+          console.log(JSON.stringify({ success: true, ...result }, null, 2));
+        } else {
+          printProjectRenameResult(result);
+        }
+        return EXIT_SUCCESS;
+      }
+      case 'domain': {
+        const usage = 'Usage: previewship projects domain <project-id> <previewship.net|pvsh.net> [--json]';
+        const projectId = parseProjectId(subArgs[0], usage);
+        const rawDomain = subArgs[1];
+        if (!rawDomain || rawDomain.startsWith('-')) {
+          throw new ApiError(400, 'INVALID_PARAM', usage);
+        }
+        const previewDomain = parseRequiredPreviewDomain(rawDomain);
+        const result = await updateProjectSlug(projectId, { previewDomain });
+        if (json) {
+          console.log(JSON.stringify({ success: true, ...result }, null, 2));
+        } else {
+          printProjectRenameResult(result);
         }
         return EXIT_SUCCESS;
       }
@@ -935,6 +1009,10 @@ ${c.bold('Commands:')}
   deployments list   List deployment history
   projects list      List projects
   projects get <id>  Show project details
+  projects rename <id> [--slug <slug>] [--domain <previewship.net|pvsh.net>]
+                     Rename a project slug and/or switch its preview domain
+  projects domain <id> <previewship.net|pvsh.net>
+                     Switch a project's preview domain (alias for projects rename --domain)
   projects access <id> [--public | --password <password>]
                      Show or update project access
   projects versions <id> [--page <n>] [--size <n>]
@@ -959,6 +1037,7 @@ ${c.bold('Deploy options:')}
   --worktree         Derive deterministic <repo>-<branch> project name from Git worktree
   --gh-pr [<pr>]     Post the preview link as a GitHub PR comment via gh CLI (non-blocking)
   --exclude <glob>   Additional exclude patterns (repeatable)
+  --domain <domain>  Preview domain: previewship.net (default) or pvsh.net (Pro short domain)
   --public           Publish as public; clears an existing project password
   --password <pass>  Apply Pro password access before publishing (6-100 chars; requires auth)
   --require-auth     Require authentication and disable 24h anonymous preview fallback (for strict CI)
@@ -969,6 +1048,7 @@ ${c.bold('Arena options:')}
   --entry "<Label>=<pathOrUrl>"
                      Entry to compare (repeat 2-6 times; URLs restricted to *.previewship.net/.cc and *.pvsh.net)
   -n, --name <name>  Arena project name
+  --domain <domain>  Preview domain for local entries & arena page (previewship.net | pvsh.net)
   --json             Output as JSON
 
 ${c.bold('Global options:')}
@@ -977,8 +1057,9 @@ ${c.bold('Global options:')}
   --version, -v      Show version
 
 ${c.bold('Environment variables:')}
-  PREVIEWSHIP_API_KEY     API Key (highest priority; overrides saved config)
-  PREVIEWSHIP_SERVER_URL  Server URL (overrides config file)
+  PREVIEWSHIP_API_KEY         API Key (highest priority; overrides saved config)
+  PREVIEWSHIP_SERVER_URL      Server URL (overrides config file)
+  PREVIEWSHIP_PREVIEW_DOMAIN  Default preview domain (previewship.net | pvsh.net; overridden by --domain)
 
 ${c.bold('Get started:')}
   # Instant 24h preview without an API Key (re-running from the same folder updates the same URL):
@@ -1067,12 +1148,63 @@ function getAllArgValues(args: string[], flag: string): string[] {
   return values;
 }
 
+/** 严格解析必须带值的 CLI 选项（拒绝缺值、空串及吞噬紧随其后的 flag） */
+function parseStrictOption(
+  args: string[],
+  flag: string,
+  usageHint: string,
+): { present: boolean; value?: string } {
+  let present = false;
+  let value: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === flag) {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith('-') || (!hasControlChars(next) && next.trim() === '')) {
+        throw new ApiError(400, 'INVALID_PARAM', `Missing value for ${flag}. ${usageHint}`);
+      }
+      present = true;
+      value = next;
+      i++;
+      continue;
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      const inlineValue = arg.slice(flag.length + 1);
+      if (inlineValue === '' || (!hasControlChars(inlineValue) && inlineValue.trim() === '')) {
+        throw new ApiError(400, 'INVALID_PARAM', `Missing value for ${flag}. ${usageHint}`);
+      }
+      present = true;
+      value = inlineValue;
+    }
+  }
+  return { present, value };
+}
+
+/** 严格校验项目 ID（拒绝空值、控制字符、路径穿越字符与非正整数） */
+function parseProjectId(value: string | undefined, usage: string): number {
+  if (!value) {
+    throw new ApiError(400, 'INVALID_PARAM', usage);
+  }
+  if (hasControlChars(value) || value.includes('/') || value.includes('\\') || value.includes('..') || value.includes('?') || value.includes('#')) {
+    throw new ApiError(400, 'INVALID_PARAM', `Invalid project ID "${value.replace(/[\u0000-\u001f\u007f]/g, '')}". ${usage}`);
+  }
+  if (!/^[1-9]\d*$/.test(value)) {
+    throw new ApiError(400, 'INVALID_PARAM', usage);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new ApiError(400, 'INVALID_PARAM', usage);
+  }
+  return parsed;
+}
+
 /** 获取第一个非 flag 参数 */
 function getPositionalArg(args: string[], extraSkipIndex?: number): string | undefined {
   const skipNext = new Set([
     '--name', '-n', '--exclude', '--key', '-k', '--server',
     '--status', '--query', '-q', '--days', '--page', '--size',
     '--confirm', '--password', '--timeout', '--entry',
+    '--domain', '--slug',
   ]);
   for (let i = 0; i < args.length; i++) {
     if (i === extraSkipIndex) {
@@ -1103,6 +1235,19 @@ function formatStatus(status: string): string {
   }
 }
 
+function formatDomainLine(project: {
+  previewDomain?: PreviewDomain;
+  effectivePreviewDomain?: PreviewDomain;
+  shortDomainUnlocked?: boolean;
+}): string | undefined {
+  const active = project.effectivePreviewDomain || project.previewDomain;
+  if (!active) return undefined;
+  if (project.previewDomain && project.effectivePreviewDomain && project.previewDomain !== project.effectivePreviewDomain) {
+    return `${project.effectivePreviewDomain} (configured: ${project.previewDomain}, Pro required)`;
+  }
+  return active;
+}
+
 function printProjects(projects: ProjectItem[]): void {
   if (projects.length === 0) {
     console.log(c.dim('No projects yet. Run "previewship deploy ./dist" to create one.'));
@@ -1110,21 +1255,42 @@ function printProjects(projects: ProjectItem[]): void {
   }
   for (const project of projects) {
     const access = project.passwordProtected ? 'PASSWORD' : project.projectVisibility;
+    const domain = formatDomainLine(project);
     console.log(`#${project.id} ${c.bold(project.name)}  ${formatStatus(project.latestDeploymentStatus || project.urlStatus)}  ${access}`);
     console.log(`  URL: ${project.previewUrl ? c.cyan(project.previewUrl) : '-'}`);
+    if (domain) {
+      console.log(`  Domain: ${domain}`);
+    }
     console.log(`  Deployments: ${project.deploymentCount}  Updated: ${formatDate(project.updatedAt)}`);
   }
 }
 
 function printProject(project: ProjectItem): void {
+  const domain = formatDomainLine(project);
   console.log(`#${project.id} ${c.bold(project.name)}`);
   console.log(`Status: ${formatStatus(project.urlStatus)} / ${project.projectStatus}`);
   console.log(`Access: ${project.passwordProtected ? 'PASSWORD' : project.projectVisibility}`);
   console.log(`Preview URL: ${project.previewUrl ? c.cyan(project.previewUrl) : '-'}`);
+  if (domain) {
+    console.log(`Domain: ${domain}`);
+  }
+  if (typeof project.shortDomainUnlocked === 'boolean') {
+    console.log(`Short domain (pvsh.net): ${project.shortDomainUnlocked ? 'unlocked' : 'Pro required'}`);
+  }
   console.log(`Latest deployment: ${project.latestDeploymentId ? `#${project.latestDeploymentId}` : '-'}`);
   console.log(`Deployments: ${project.deploymentCount}`);
   console.log(`Can redeploy expired link: ${project.canRedeploy ? 'yes' : 'no'}`);
   console.log(`Updated: ${formatDate(project.updatedAt)}`);
+}
+
+function printProjectRenameResult(result: UpdateProjectSlugResponse): void {
+  console.log(c.green('✓') + ` Updated project #${result.projectId}`);
+  console.log(`Slug: ${result.slug}${result.previousSlug && result.previousSlug !== result.slug ? ` (was ${result.previousSlug})` : ''}`);
+  const domain = formatDomainLine(result);
+  if (domain) {
+    console.log(`Domain: ${domain}`);
+  }
+  console.log(`Preview URL: ${c.cyan(result.previewUrl)}`);
 }
 
 function printDeployments(deployments: DeploymentListItem[], total: number): void {

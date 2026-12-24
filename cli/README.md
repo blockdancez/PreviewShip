@@ -119,6 +119,7 @@ previewship deploy ./report.html     # Deploy a single HTML file as index.html
 previewship deploy ./README.md       # Render Markdown and deploy it as index.html
 previewship deploy ./report.pdf      # Open a PDF full screen with the native viewer
 previewship deploy -n my-project     # Set project name
+previewship deploy ./dist --domain pvsh.net # Publish with Pro short domain (previewship.net | pvsh.net)
 previewship deploy ./dist --public   # Publish as public
 previewship deploy ./dist --password "review-pass" # Apply Pro password access before publish
 previewship deploy --json            # JSON output (for scripting/agents; includes agentHint for guests)
@@ -131,10 +132,10 @@ previewship deploy --exclude "*.map" # Extra exclude patterns
 Deploy and compare 2–6 parallel agent worktrees or PreviewShip URLs side-by-side (Split View / Focus Tab, Desktop / Tablet 768px / Mobile 390px):
 
 ```bash
-previewship arena --entry "Claude=../wt-a/dist" --entry "Codex=../wt-b/dist" -n billing-arena --json
+previewship arena --entry "Claude=../wt-a/dist" --entry "Codex=../wt-b/dist" -n billing-arena --domain pvsh.net --json
 ```
 
-Existing URL entries are strictly restricted to `https://*.previewship.net`, `https://*.previewship.cc`, and `https://*.pvsh.net`.
+Existing URL entries are strictly restricted to `https://*.previewship.net`, `https://*.previewship.cc`, and `https://*.pvsh.net`. Local entries and the Arena page honor `--domain` or `PREVIEWSHIP_PREVIEW_DOMAIN`.
 
 When no API key is configured (and neither `--require-auth` nor `--password` is passed), `previewship deploy` publishes a 24-hour anonymous preview and prints a `Claim URL` (`https://previewship.com/try#claim=...`). Anonymous session credentials are stored locally in `~/.previewship/guest-sessions.json` (`0600` permissions) so repeated deploys from the same path overwrite the same preview URL in place.
 
@@ -143,6 +144,8 @@ If you pass a directory, it should already be deployable static output. Do not p
 Project names are display names inside PreviewShip. Use a short name you recognize; PreviewShip automatically creates a deployment-safe hosting slug.
 
 Access is applied before the new deployment becomes available. Use either `--public` or `--password`, never both. Passwords must be 6–100 characters. If access is omitted, a new project is public and an existing project keeps its current setting.
+
+Preview domains support `previewship.net` (default) and `pvsh.net` (Pro short domain, case-insensitive). When neither `--domain` nor `PREVIEWSHIP_PREVIEW_DOMAIN` is set, new projects default to `previewship.net` and existing projects keep their configured domain. Requesting `--domain pvsh.net` requires signing in with a Pro account (guest mode rejects it before upload).
 
 ### `previewship status <id>`
 
@@ -178,6 +181,17 @@ Show project details, including fixed preview URL, latest deployment pointer, ac
 
 ```bash
 previewship projects get 42
+```
+
+### `previewship projects rename <project-id>` / `previewship projects domain <project-id> <domain>`
+
+Rename a project's fixed preview slug, switch its preview domain (`previewship.net` or `pvsh.net`), or update both in a single command (`PATCH /v1/projects/{id}/slug`). Provide at least one of `--slug` or `--domain`.
+
+```bash
+previewship projects rename 42 --slug launch-demo
+previewship projects rename 42 --domain pvsh.net --json
+previewship projects rename 42 --slug launch-demo --domain pvsh.net
+previewship projects domain 42 pvsh.net --json
 ```
 
 ### `previewship projects access <project-id>`
@@ -245,6 +259,7 @@ Verify active credentials against `GET /v1/usage` and show authentication mode (
 |----------|-------------|
 | `PREVIEWSHIP_API_KEY` | Optional API Key (overrides config file; omit for 24h anonymous deploy) |
 | `PREVIEWSHIP_SERVER_URL` | Server URL (overrides config file) |
+| `PREVIEWSHIP_PREVIEW_DOMAIN` | Optional default preview domain (`previewship.net` or `pvsh.net`; overridden by `--domain`; omit to preserve existing project domains) |
 | `CI` | Auto-enables JSON output |
 | `NO_COLOR` | Disables colored output |
 
@@ -330,6 +345,7 @@ Yes. A single `.html`, `.md`, `.markdown`, or `.pdf` file can be deployed direct
 | Current Hosting Guarantee | 3 days | 1 month, rolling | 12 months, rolling |
 | Version History | 3 retained versions | 10 retained versions | 40 retained versions |
 | Project Password Access | Not included | Included | Included |
+| Short Preview Domain (`pvsh.net`) | Not included | Included | Included |
 | Public/Password Access Toggle | Public only | Included | Included |
 | PreviewShip Watermark | Included | Removed | Removed |
 

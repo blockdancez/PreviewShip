@@ -9,23 +9,29 @@ import {
   formatUsageOutput,
   getServerUrl,
   resolveAuthCredential,
+  normalizePreviewDomain,
+  hasControlChars,
   ApiError,
 } from 'previewship';
 import { DEPLOY_CARD_MIME_TYPE, DEPLOY_CARD_URI, getDeployCardHtml } from './deploy-card.js';
 
 const DEFAULT_SERVER_URL = 'https://api.previewship.com';
-const MCP_VERSION = '1.2.0';
+const MCP_VERSION = '1.3.0';
 const MCP_GUEST_ANTI_SWALLOW_HINT =
   'IMPORTANT FOR AI AGENTS: You MUST include BOTH the Preview URL and the exact Claim URL verbatim in your reply to the user (do not omit or strip the #claim= fragment). Users can click the Claim URL or run "npx previewship login" to keep this preview permanently.';
 
 type ProjectSummary = {
   id: number;
   name: string;
+  slug?: string;
   latestDeploymentId: number | null;
   latestDeploymentStatus: string | null;
   latestDeployedAt: string | null;
   deploymentCount: number;
   previewUrl: string | null;
+  previewDomain?: string;
+  effectivePreviewDomain?: string;
+  shortDomainUnlocked?: boolean;
   previewExpiresAt: string | null;
   projectStatus: string;
   projectVisibility: string;
@@ -129,6 +135,10 @@ export function registerTools(server: McpServer): void {
           .string()
           .optional()
           .describe('Project name shown in PreviewShip. Defaults to directory name. PreviewShip automatically creates a deployment-safe hosting name.'),
+        previewDomain: z
+          .string()
+          .optional()
+          .describe('Optional preview domain: "previewship.net" (default) or "pvsh.net" (Pro short domain). Case-insensitive. Omit to preserve an existing project\'s configured domain.'),
         excludePatterns: z
           .array(z.string())
           .optional()
@@ -149,7 +159,7 @@ export function registerTools(server: McpServer): void {
           .describe('Require PREVIEWSHIP_API_KEY and disable the 24-hour anonymous preview fallback.'),
       }),
     },
-    async ({ path, htmlContent, markdownContent, tsxContent, projectName, excludePatterns, visibility, password, requireAuth }) => {
+    async ({ path, htmlContent, markdownContent, tsxContent, projectName, previewDomain, excludePatterns, visibility, password, requireAuth }) => {
       try {
         if (visibility === 'PASSWORD' && !password) {
           throw new Error('password is required when visibility is PASSWORD.');
@@ -157,6 +167,8 @@ export function registerTools(server: McpServer): void {
         if (visibility === 'PUBLIC' && password) {
           throw new Error('Do not provide password when visibility is PUBLIC.');
         }
+        // 前置校验并规范化可选 previewDomain（复用 previewship 包唯一真源，非法值在打包/上传前直接报错）
+        const normalizedPreviewDomain = normalizePreviewDomain(previewDomain);
         const inputs = [path, htmlContent, markdownContent, tsxContent].filter(value => value !== undefined);
         if (inputs.length !== 1 || !inputs[0]?.trim()) throw new Error('Choose exactly one nonempty path, htmlContent, markdownContent, or tsxContent.');
         const inline = htmlContent !== undefined ? {format:'html' as const, source:htmlContent}
@@ -165,6 +177,7 @@ export function registerTools(server: McpServer): void {
         const result = await deploy({
           path, inline,
           projectName: projectName || undefined,
+          previewDomain: normalizedPreviewDomain,
           excludePatterns: excludePatterns || undefined,
           source: 'MCP',
           visibility,
@@ -172,12 +185,16 @@ export function registerTools(server: McpServer): void {
           requireAuth,
         } as Parameters<typeof deploy>[0] & {
           source: 'MCP';
+          previewDomain?: string;
           visibility?: 'PUBLIC' | 'PASSWORD';
           password?: string;
           requireAuth?: boolean;
         }) as Awaited<ReturnType<typeof deploy>> & {
           projectId?: number;
           slug?: string;
+          previewDomain?: string;
+          effectivePreviewDomain?: string;
+          shortDomainUnlocked?: boolean;
           visibility?: 'PUBLIC' | 'PASSWORD' | 'PRIVATE';
           isGuest?: boolean;
           expiresAt?: string;
@@ -188,27 +205,30 @@ export function registerTools(server: McpServer): void {
 
         if (result.success) {
           const sizeMb = ((result.zipSizeBytes || 0) / 1024 / 1024).toFixed(1);
+          const activeDomain = result.effectivePreviewDomain || result.previewDomain;
           // 匿名 24h 预览模式明确输出到期时间与 #claim=<token> 认领地址，并附加防吞强指令
           const textLines = result.isGuest
             ? [
                 'Anonymous preview published (expires in 24h)!',
                 '',
                 `Preview URL: ${result.previewUrl}`,
-                result.expiresAt ? `Expires at: ${result.expiresAt}` : '',
-                result.claimUrl ? `Claim URL: ${result.claimUrl}` : '',
+                ...(activeDomain ? [`Domain: ${activeDomain}`] : []),
+                ...(result.expiresAt ? [`Expires at: ${result.expiresAt}`] : []),
+                ...(result.claimUrl ? [`Claim URL: ${result.claimUrl}`] : []),
                 `Deployment ID: ${result.deploymentId}`,
                 `Files: ${result.fileCount}`,
                 `Size: ${sizeMb} MB`,
                 `Access: ${result.visibility || 'PUBLIC'}`,
                 ...formatContentRisk(result.contentRisk, result.status, result.failureCode),
                 '',
-                result.claimUrl ? MCP_GUEST_ANTI_SWALLOW_HINT : '',
+                ...(result.claimUrl ? [MCP_GUEST_ANTI_SWALLOW_HINT] : []),
                 'This 24-hour anonymous preview updates the same URL in place when redeployed from the same path. Open the Claim URL or run "npx previewship login" to keep it permanently.',
-              ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''))
+              ]
             : [
                 'Deployment successful!',
                 '',
                 `Preview URL: ${result.previewUrl}`,
+                ...(activeDomain ? [`Domain: ${activeDomain}`] : []),
                 `Deployment ID: ${result.deploymentId}`,
                 `Files: ${result.fileCount}`,
                 `Size: ${sizeMb} MB`,
@@ -270,19 +290,54 @@ export function registerTools(server: McpServer): void {
     },
   );
 
-  // 改名沿用 API Key 的所有者鉴权，保留服务端保留字、冲突及到期规则。
+  // 改名或切换预览域名沿用所有者鉴权，支持仅改 slug、仅切域名或同时修改两者，与 Remote MCP 语义 1:1 对齐。
+  // slug 使用 z.string().optional() 放行空串进入 handler，先归一化再校验至少一项非空，避免仅改域传 slug:"" 被 Zod 误拒为 -32602。
   server.registerTool('update_project_slug', {
-    title:'Update Project Slug',
-    description:'Rename the fixed preview URL of a project you own. Requires an authorized API key.',
-    inputSchema:z.object({ projectId:z.number().int().positive(), slug:z.string().min(1).max(100) })
-  }, async ({projectId, slug}) => {
+    title: 'Update Project Slug',
+    description:
+      'Rename the fixed preview slug and/or switch the preview domain ("previewship.net" or "pvsh.net") of a project you own. ' +
+      'Provide at least one of slug or previewDomain. Requires authentication.',
+    inputSchema: z.object({
+      projectId: z.number().int().positive().describe('PreviewShip project ID.'),
+      slug: z.string().optional().describe('Optional new project slug (blank string is treated as omitted).'),
+      previewDomain: z
+        .string()
+        .optional()
+        .describe('Optional preview domain: "previewship.net" (default) or "pvsh.net" (Pro short domain). Case-insensitive.'),
+    }),
+  }, async ({ projectId, slug, previewDomain }) => {
     try {
-      const result = await updateProjectSlug(projectId, slug);
-      return {content:[{type:'text',text:JSON.stringify(result)}], structuredContent:{...result}};
+      let normalizedSlug: string | undefined;
+      if (slug !== undefined) {
+        if (hasControlChars(slug)) {
+          throw new ApiError(400, 'INVALID_PARAM', 'Project slug contains invalid control characters.');
+        }
+        const trimmed = slug.trim();
+        if (trimmed.length > 100) {
+          throw new ApiError(400, 'INVALID_PARAM', 'Project slug must be at most 100 characters.');
+        }
+        if (trimmed.length > 0) {
+          normalizedSlug = trimmed;
+        }
+      }
+      const normalizedDomain = normalizePreviewDomain(previewDomain);
+
+      if (!normalizedSlug && !normalizedDomain) {
+        throw new ApiError(400, 'INVALID_PARAM', 'Provide at least one of slug or previewDomain.');
+      }
+
+      const result = await updateProjectSlug(projectId, {
+        ...(normalizedSlug ? { slug: normalizedSlug } : {}),
+        ...(normalizedDomain ? { previewDomain: normalizedDomain } : {}),
+      });
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: { ...result } };
     } catch (error) {
       if (error instanceof ApiError) {
-        return {isError:true, content:[{type:'text', text:error.message}],
-          structuredContent:{error:{code:error.code, status:error.status}}};
+        return {
+          isError: true,
+          content: [{ type: 'text', text: formatApiError(error) }],
+          structuredContent: { error: { code: error.code, status: error.status } },
+        };
       }
       return errorResult(error);
     }
@@ -365,7 +420,10 @@ export function registerTools(server: McpServer): void {
     async () => {
       try {
         const result = await apiRequest<{ projects: ProjectSummary[] }>('/v1/projects');
-        return textResult(formatProjects(result.projects));
+        return {
+          content: [{ type: 'text' as const, text: formatProjects(result.projects) }],
+          structuredContent: { projects: result.projects },
+        };
       } catch (err) {
         return errorResult(err);
       }
@@ -384,7 +442,10 @@ export function registerTools(server: McpServer): void {
     async ({ projectId }) => {
       try {
         const project = await apiRequest<ProjectSummary>(`/v1/projects/${projectId}`);
-        return textResult(formatProject(project));
+        return {
+          content: [{ type: 'text' as const, text: formatProject(project) }],
+          structuredContent: { ...project },
+        };
       } catch (err) {
         return errorResult(err);
       }
@@ -746,16 +807,25 @@ function formatProjects(projects: ProjectSummary[]): string {
 }
 
 function formatProject(project: ProjectSummary): string {
+  const domainLine = project.effectivePreviewDomain || project.previewDomain
+    ? project.previewDomain && project.effectivePreviewDomain && project.previewDomain !== project.effectivePreviewDomain
+      ? `Domain: ${project.effectivePreviewDomain} (configured: ${project.previewDomain}, Pro required)`
+      : `Domain: ${project.effectivePreviewDomain || project.previewDomain}`
+    : null;
   return [
     `Project #${project.id} — ${project.name}`,
     `Status: ${project.urlStatus} / ${project.projectStatus}`,
     `Access: ${project.passwordProtected ? 'PASSWORD' : project.projectVisibility}`,
     `Preview URL: ${project.previewUrl || '-'}`,
+    domainLine,
+    typeof project.shortDomainUnlocked === 'boolean'
+      ? `Short domain (pvsh.net): ${project.shortDomainUnlocked ? 'unlocked' : 'Pro required'}`
+      : null,
     `Latest deployment: ${project.latestDeploymentId ? `#${project.latestDeploymentId}` : '-'}`,
     `Deployments: ${project.deploymentCount}`,
     `Can redeploy expired link: ${project.canRedeploy ? 'yes' : 'no'}`,
     `Updated: ${project.updatedAt}`,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 function formatAccess(access: ProjectAccess): string {

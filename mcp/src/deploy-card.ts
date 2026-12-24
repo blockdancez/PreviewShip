@@ -602,7 +602,7 @@ body{margin:0;padding:8px;font-family:var(--sans);background:var(--bg);color:var
       method:'ui/initialize',
       params:{
         protocolVersion:'2026-01-26',
-        appInfo:{name:'previewship-deploy-card',version:'1.2.0'},
+        appInfo:{name:'previewship-deploy-card',version:'1.3.0'},
         appCapabilities:{availableDisplayModes:['inline']}
       }
     });

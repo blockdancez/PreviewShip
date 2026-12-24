@@ -4,8 +4,13 @@ import * as fs from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { ApiClient } from './api-client';
 import { StatusBar } from './status-bar';
-import { ApiError } from './types';
+import { ApiError, type PreviewDomain } from './types';
 import { showApiError } from './errors';
+import {
+  formatPreviewDomainResetFailureMessage,
+  normalizePreviewDomainSetting,
+  resetPreviewDomainConfiguration,
+} from './preview-domain';
 import { packHtmlFile, packMarkdownFile, packPdfFile, packWorkspace } from './zipper';
 import { deploymentFailure, isDeploymentTerminal } from './deployment-result';
 
@@ -246,7 +251,15 @@ export async function executeDeploy(
   statusBar: StatusBar,
   options: ExecuteDeployOptions = {},
 ): Promise<void> {
-  const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+  // 多根工作区下优先匹配目标 URI 或活动编辑器所属的工作区文件夹，未命中时回落首个工作区文件夹
+  const explicitFolder = options.targetUri
+    ? vscode.workspace.getWorkspaceFolder(options.targetUri)
+    : undefined;
+  const activeEditorUri = vscode.window.activeTextEditor?.document?.uri;
+  const activeEditorFolder = activeEditorUri
+    ? vscode.workspace.getWorkspaceFolder(activeEditorUri)
+    : undefined;
+  const workspaceFolder = explicitFolder ?? activeEditorFolder ?? vscode.workspace.workspaceFolders?.[0];
   const workspacePath = workspaceFolder?.uri.fsPath;
   const targetFilePath = getDeployablePathFromUri(options.targetUri);
   const activeFileDocument = targetFilePath ? getDeployableDocumentByPath(targetFilePath) : getActiveDeployableDocument();
@@ -364,6 +377,43 @@ export async function executeDeploy(
   });
   if (!projectName) return;
 
+  // 5b. 绑定部署目标资源 URI，在打包前前置校验 previewship.previewDomain，非法设置值立即拦截并给出恢复入口
+  const targetFileUri = vscode.Uri.file(deployPath);
+  const targetWorkspaceFolder = vscode.workspace.getWorkspaceFolder(targetFileUri);
+  const resourceUri = targetWorkspaceFolder?.uri ?? targetFileUri;
+  const preflightConfig = vscode.workspace.getConfiguration('previewship', resourceUri);
+  const scopeOptions = {
+    hasWorkspaceFolder: Boolean(targetWorkspaceFolder),
+    hasWorkspace: Boolean(
+      vscode.workspace.workspaceFile ||
+      (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0),
+    ),
+  };
+  let previewDomain: PreviewDomain | undefined;
+  try {
+    previewDomain = normalizePreviewDomainSetting(preflightConfig.get<string>('previewDomain', ''));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Invalid previewship.previewDomain setting.';
+    const action = await vscode.window.showErrorMessage(msg, 'Select Preview Domain', 'Reset to Default Domain');
+    if (action === 'Select Preview Domain') {
+      await vscode.commands.executeCommand('previewship.selectDomain', resourceUri);
+    } else if (action === 'Reset to Default Domain') {
+      try {
+        await resetPreviewDomainConfiguration(preflightConfig, scopeOptions);
+        vscode.window.showInformationMessage('PreviewShip preview domain reset to default (auto).');
+      } catch (resetErr) {
+        // 重新按 resourceUri 拉取最新配置快照，避免复用旧 preflightConfig 导致部分重置状态失真
+        const failureMsg = formatPreviewDomainResetFailureMessage(
+          resetErr,
+          () => vscode.workspace.getConfiguration('previewship', resourceUri),
+          scopeOptions,
+        );
+        await vscode.window.showErrorMessage(failureMsg);
+      }
+    }
+    return;
+  }
+
   const deployDirName = deployKind !== 'directory'
     ? path.basename(deployPath)
     : deployPath === workspacePath ? 'root' : path.basename(deployPath) + '/';
@@ -382,7 +432,7 @@ export async function executeDeploy(
         statusBar.packing();
         progress.report({ message: `Packing ${deployDirName} ...` });
 
-        const config = vscode.workspace.getConfiguration('previewship');
+        const config = vscode.workspace.getConfiguration('previewship', resourceUri);
         const excludePatterns = config.get<string[]>('excludePatterns', []);
         const zipBuffer = deployKind === 'html'
           ? await packHtmlFile(deployPath)
@@ -399,7 +449,7 @@ export async function executeDeploy(
         statusBar.uploading();
         progress.report({ message: `Uploading (${sizeMb}MB)...` });
 
-        const created = await apiClient.createDeployment(projectName.trim(), zipBuffer);
+        const created = await apiClient.createDeployment(projectName.trim(), zipBuffer, 'EXTENSION', previewDomain);
 
         if (token.isCancellationRequested) return;
 
@@ -419,10 +469,10 @@ export async function executeDeploy(
           const reviewStatus = detail.contentRisk?.status;
           const action = await vscode.window.showInformationMessage(
             reviewStatus === 'PENDING' || reviewStatus === 'CHECKING' || reviewStatus === 'RETRYING'
-              ? 'Deployment successful! Preview URL copied. Background safety check is still running.'
+              ? `Deployment successful! Preview URL copied (${detail.previewUrl}). Background safety check is still running.`
               : detail.contentRisk?.decision === 'UNKNOWN'
-                ? 'Deployment successful! Preview URL copied. Background safety check is incomplete; this is not a violation finding.'
-                : 'Deployment successful! Preview URL copied to clipboard.',
+                ? `Deployment successful! Preview URL copied (${detail.previewUrl}). Background safety check is incomplete; this is not a violation finding.`
+                : `Deployment successful! Preview URL copied to clipboard: ${detail.previewUrl}`,
             'Open Link',
           );
           if (action === 'Open Link') {
@@ -442,10 +492,11 @@ export async function executeDeploy(
         statusBar.failed();
         console.error('[PreviewShip] Deploy failed:', err);
         if (err instanceof ApiError) {
-          showApiError(err);
+          // 必须 await，确保 403 重置流程内的异步结果被完整捕获，杜绝未处理 Promise rejection
+          await showApiError(err, resourceUri);
         } else {
           const msg = err instanceof Error ? err.message : 'An unknown error occurred during deployment';
-          vscode.window.showErrorMessage(msg);
+          await vscode.window.showErrorMessage(msg);
         }
       }
     },

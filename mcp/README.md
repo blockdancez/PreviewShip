@@ -106,6 +106,7 @@ Deploy a static website build output, single HTML, Markdown, or PDF document to 
 Choose exactly one of `path`, `htmlContent`, `markdownContent`, or `tsxContent`. The stdio server can read an explicit local static directory or HTML, Markdown, PDF, JSX or TSX file. Inline content stays in memory through packaging. Provide a stable `projectName` to update an inline project from the same working directory. Local paths and the remaining project management tools are specific to stdio. Hosted transport availability is tracked separately.
 
 - `projectName` (optional) — Display project name. Defaults to directory name. PreviewShip automatically creates a deployment-safe hosting slug.
+- `previewDomain` (optional) — Preview domain: `"previewship.net"` (default) or `"pvsh.net"` (Pro short domain, case-insensitive). Omit to keep an existing project's configured domain.
 - `excludePatterns` (optional) — Additional glob patterns to exclude.
 - `visibility` (optional) — `PUBLIC` or `PASSWORD`, applied before the deployment becomes available. New projects default to public; existing projects keep their current access when omitted. `PASSWORD` requires `PREVIEWSHIP_API_KEY`.
 - `password` (optional) — Required with `visibility: "PASSWORD"`; 6–100 characters. Do not repeat the password in follow-up output.
@@ -163,11 +164,11 @@ Show deployment quota and account policy (`GET /v1/usage`). For internal account
 
 ### `list_projects`
 
-List PreviewShip projects owned by the API key user, including fixed preview URLs, access mode, current status, and redeploy availability.
+List PreviewShip projects owned by the authenticated user, including fixed preview URLs, `previewDomain`, `effectivePreviewDomain`, `shortDomainUnlocked`, access mode, current status, and redeploy availability.
 
 ### `get_project`
 
-Get one project by `projectId`.
+Get one project by `projectId`, including `previewDomain`, `effectivePreviewDomain`, and `shortDomainUnlocked`.
 
 ### `delete_project`
 
@@ -187,7 +188,7 @@ Set project access to `PUBLIC` or `PASSWORD`. `PUBLIC` clears an existing projec
 
 ### `update_project_slug`
 
-Pass the owner's authorized API key, a numeric `projectId`, and the desired `slug`. The tool returns the server's project ID, slug and preview URL. A rejected rename returns a tool error.
+Update a project's fixed preview `slug`, switch its `previewDomain` (`"previewship.net"` or `"pvsh.net"`), or update both in one call. Provide a numeric `projectId` and at least one of `slug` or `previewDomain`. The tool returns `projectId`, `slug`, `previousSlug`, `previewDomain`, `effectivePreviewDomain`, `shortDomainUnlocked`, and `previewUrl`. A rejected update returns a tool error.
 
 ### `list_project_versions`
 
@@ -251,6 +252,7 @@ Yes. Use `list_projects` to inspect projects, then `delete_project` with the exa
 | Current Hosting Guarantee | 3 days | 1 month, rolling | 12 months, rolling |
 | Version History | 3 retained versions | 10 retained versions | 40 retained versions |
 | Project Password Access | Not included | Included | Included |
+| Short Preview Domain (`pvsh.net`) | Not included | Included | Included |
 | Public/Password Access Toggle | Public only | Included | Included |
 | PreviewShip Watermark | Included | Removed | Removed |
 

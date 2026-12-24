@@ -2,7 +2,7 @@
   "name": "previewship",
   "displayName": "PreviewShip",
   "description": "Upload HTML, Markdown, PDF, or static build output from VS Code/Cursor and get a fixed share link—no Git, domain, or server setup.",
-  "version": "1.0.13",
+  "version": "1.1.0",
   "publisher": "previewship",
   "icon": "resources/icon.png",
   "license": "MIT",
@@ -71,6 +71,10 @@
       {
         "command": "previewship.showUsage",
         "title": "PreviewShip: Show Usage"
+      },
+      {
+        "command": "previewship.selectDomain",
+        "title": "PreviewShip: Select Preview Domain"
       }
     ],
     "menus": {
@@ -89,6 +93,22 @@
           "type": "string",
           "default": "https://api.previewship.com",
           "description": "PreviewShip API server URL"
+        },
+        "previewship.previewDomain": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "",
+            "previewship.net",
+            "pvsh.net"
+          ],
+          "enumDescriptions": [
+            "Auto / Keep existing project domain (new projects default to previewship.net; existing projects keep their configured domain)",
+            "Standard official preview domain (previewship.net)",
+            "Short clean preview domain (pvsh.net, requires Pro or internal account)"
+          ],
+          "default": "",
+          "description": "Default preview domain for deployments. Leave empty to keep an existing project's configured domain."
         },
         "previewship.excludePatterns": {
           "type": "array",

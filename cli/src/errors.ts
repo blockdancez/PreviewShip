@@ -42,6 +42,10 @@ const ERROR_MESSAGES: Record<string, (details?: Record<string, unknown>, rawMess
   },
   GUEST_PREVIEW_EXPIRED: (_d, raw) => raw || 'Anonymous preview has expired. Run deploy again to create a new preview.',
   DEPLOYMENT_NOT_FOUND: () => 'Deployment not found.',
+  DOWNGRADE_NOT_ALLOWED: (_d, raw) => {
+    const base = raw || 'The short preview domain "pvsh.net" is available on Pro plans.';
+    return base.includes('previewship.com/pricing') ? base : `${base}\nUpgrade to Pro: https://previewship.com/pricing`;
+  },
 };
 
 const BILLING_URL = 'https://previewship.com/billing';

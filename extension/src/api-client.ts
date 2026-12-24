@@ -1,5 +1,6 @@
-import type { CreateDeploymentResponse, DeploymentDetail, UsageResponse, ApiErrorBody } from './types';
+import type { CreateDeploymentResponse, DeploymentDetail, PreviewDomain, UsageResponse, ApiErrorBody } from './types';
 import { ApiError } from './types';
+import { normalizePreviewDomainSetting } from './preview-domain';
 
 /** 默认请求超时：10 秒 */
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -20,13 +21,23 @@ export class ApiClient {
   }
 
   /** POST /v1/deployments —— 上传 zip 创建部署 */
-  async createDeployment(projectName: string, zipBuffer: Buffer, source = 'EXTENSION'): Promise<CreateDeploymentResponse> {
+  async createDeployment(
+    projectName: string,
+    zipBuffer: Buffer,
+    source = 'EXTENSION',
+    previewDomain?: PreviewDomain | string,
+  ): Promise<CreateDeploymentResponse> {
+    const normalizedDomain = normalizePreviewDomainSetting(previewDomain);
     const url = `${this.getServerUrl()}/v1/deployments`;
     const apiKey = await this.requireApiKey();
 
     const formData = new FormData();
     formData.set('projectName', projectName);
     formData.set('source', source);
+    // 仅在配置非空时附带 previewDomain；为空时省略以保留已有项目原域名
+    if (normalizedDomain) {
+      formData.set('previewDomain', normalizedDomain);
+    }
     formData.set('zip', new Blob([zipBuffer]), 'workspace.zip');
 
     // 上传超时设长一些（60 秒）

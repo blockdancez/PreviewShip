@@ -1,10 +1,12 @@
 import * as crypto from 'node:crypto';
+import { hasControlChars, parseRequiredPreviewDomain } from './preview-domain.js';
 import type {
   ClaimGuestProjectResponse,
   CreateDeploymentResponse,
   CreateGuestDeploymentResponse,
   DeploymentDetail,
   DeploymentListResponse,
+  PreviewDomain,
   ProjectAccessResponse,
   ProjectAccessUpdate,
   ProjectItem,
@@ -12,6 +14,8 @@ import type {
   ProjectsResponse,
   RedeployLatestResponse,
   RollbackProjectVersionResponse,
+  UpdateProjectSlugRequest,
+  UpdateProjectSlugResponse,
   UsageResponse,
 } from './types.js';
 import { ApiError } from './types.js';
@@ -20,7 +24,7 @@ import { ApiError } from './types.js';
 const REQUEST_TIMEOUT_MS = 10_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-const PKG_VERSION = '1.2.0';
+const PKG_VERSION = '1.3.0';
 
 /** 客户端鉴权凭据：支持历史纯字符串 API Key，或显式区分 api_key / oauth Bearer */
 export type ApiClientAuth = string | { kind: 'api_key' | 'oauth'; token: string };
@@ -48,7 +52,7 @@ export class ApiClient {
     projectName: string,
     zipBuffer: Buffer,
     source = 'CLI',
-    access?: { visibility?: 'PUBLIC' | 'PASSWORD'; password?: string },
+    access?: { visibility?: 'PUBLIC' | 'PASSWORD'; password?: string; previewDomain?: PreviewDomain },
   ): Promise<CreateDeploymentResponse> {
     const url = `${this.serverUrl}/v1/deployments`;
 
@@ -57,6 +61,8 @@ export class ApiClient {
     formData.set('source', source);
     if (access?.visibility) formData.set('visibility', access.visibility);
     if (access?.password) formData.set('password', access.password);
+    // 仅在显式指定域名时附带 previewDomain，缺省省略以保留已有项目原域名
+    if (access?.previewDomain) formData.set('previewDomain', access.previewDomain);
     formData.set('zip', new Blob([zipBuffer]), 'workspace.zip');
 
     const resp = await this.fetchWithTimeout(url, {
@@ -159,12 +165,53 @@ export class ApiClient {
     return this.handleResponse<ProjectItem>(resp);
   }
 
-  /** 改名只走项目所有者的授权入口，保留服务端错误状态。 */
-  async updateProjectSlug(id: number, slug: string): Promise<{projectId:number;slug:string;previewUrl:string}> {
-    const resp = await this.fetchWithTimeout(`${this.serverUrl}/v1/projects/${id}/slug`, {
-      method:'PATCH', headers:{...this.authHeaders(), 'Content-Type':'application/json'}, body:JSON.stringify({slug})
-    });
-    return this.handleResponse(resp);
+  /** PATCH /v1/projects/{id}/slug — 仅改短链、仅切预览域名或同时修改两者，保留服务端错误状态。 */
+  async updateProjectSlug(
+    id: number,
+    slugOrUpdate: string | UpdateProjectSlugRequest,
+  ): Promise<UpdateProjectSlugResponse> {
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new ApiError(400, 'INVALID_PARAM', 'Invalid project ID. Expected a positive integer.');
+    }
+
+    const payload: Record<string, string> = {};
+    if (typeof slugOrUpdate === 'string') {
+      if (hasControlChars(slugOrUpdate)) {
+        throw new ApiError(400, 'INVALID_PARAM', 'Project slug contains invalid control characters.');
+      }
+      const trimmedSlug = slugOrUpdate.trim();
+      if (!trimmedSlug) {
+        throw new ApiError(400, 'INVALID_PARAM', 'Project slug cannot be empty.');
+      }
+      payload.slug = trimmedSlug;
+    } else if (slugOrUpdate && typeof slugOrUpdate === 'object') {
+      if (slugOrUpdate.slug !== undefined) {
+        if (hasControlChars(slugOrUpdate.slug)) {
+          throw new ApiError(400, 'INVALID_PARAM', 'Project slug contains invalid control characters.');
+        }
+        const trimmedSlug = slugOrUpdate.slug.trim();
+        if (trimmedSlug) {
+          payload.slug = trimmedSlug;
+        }
+      }
+      if (slugOrUpdate.previewDomain !== undefined) {
+        payload.previewDomain = parseRequiredPreviewDomain(slugOrUpdate.previewDomain);
+      }
+    }
+
+    if (!payload.slug && !payload.previewDomain) {
+      throw new ApiError(400, 'INVALID_PARAM', 'Provide at least one of slug or previewDomain.');
+    }
+
+    const resp = await this.fetchWithTimeout(
+      `${this.serverUrl}/v1/projects/${encodeURIComponent(String(id))}/slug`,
+      {
+        method: 'PATCH',
+        headers: { ...this.authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    );
+    return this.handleResponse<UpdateProjectSlugResponse>(resp);
   }
 
   /** DELETE /v1/projects/{id} — 删除项目 */
