@@ -29,6 +29,7 @@ jobs:
     outputs:
       attempt: ${{ steps.seal.outputs.attempt }}
       manifest: ${{ steps.seal.outputs.manifest }}
+      version: ${{ steps.seal.outputs.version }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -38,24 +39,36 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Verify release inputs
+        env:
+          PUBLISH_REGISTRY: ${{ inputs.publish_mcp_registry }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 - <<'PY'
-          import json, pathlib
+          import json, os, pathlib, re
           def read(path):
               return json.loads(pathlib.Path(path).read_text())
           repo = 'https://github.com/blockdancez/PreviewShip'
-          for folder, name in [('cli','previewship'),('mcp','previewship-mcp')]:
-              pkg, lock = read(folder+'/package.json'), read(folder+'/package-lock.json')
+          semver_re = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
+          version = read('cli/package.json').get('version')
+          assert isinstance(version, str) and re.fullmatch(semver_re, version), f'Invalid semver version: {version!r}'
+          if os.environ.get('PUBLISH_REGISTRY') == 'true' and '-' in version:
+              raise SystemExit(f'Refusing to publish prerelease version {version} to official MCP Registry')
+          pkgs = {}
+          for folder, name in [('cli', 'previewship'), ('mcp', 'previewship-mcp')]:
+              pkg, lock = read(folder + '/package.json'), read(folder + '/package-lock.json')
               for item in [pkg, lock, lock['packages']['']]:
-                  assert (item['name'], item['version']) == (name, '1.3.0')
+                  assert (item['name'], item['version']) == (name, version)
               assert pkg['repository']['url'] == repo
+              pkgs[folder] = pkg
           server = read('mcp/server.json')
-          assert server['name'] == pkg['mcpName'] == 'io.github.blockdancez/previewship'
-          assert server['version'] == '1.3.0' and server['repository']['url'] == repo
-          assert [(p['registryType'],p['identifier'],p['version']) for p in server['packages']] == [('npm','previewship-mcp','1.3.0')]
+          assert server['name'] == pkgs['mcp']['mcpName'] == 'io.github.blockdancez/previewship'
+          assert server['version'] == version and server['repository']['url'] == repo
+          assert [(p['registryType'], p['identifier'], p['version']) for p in server['packages']] == [('npm', 'previewship-mcp', version)]
+          release_dir = pathlib.Path('release')
+          release_dir.mkdir(parents=True, exist_ok=True)
+          (release_dir / 'version').write_text(version + '\n')
           PY
           mkdir -p release/mcp "$RUNNER_TEMP/npm-tool"
           cp mcp/server.json release/mcp/
@@ -67,6 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           npmcli="$RUNNER_TEMP/npm-tool/package/bin/npm-cli.js"
+          version="$(cat release/version)"
           for folder in cli mcp; do
             (cd "$folder"
              node "$npmcli" ci --no-audit --no-fund
@@ -77,26 +91,37 @@ jobs:
           done
           python3 - <<'PY'
           import json, pathlib, re, tarfile
-          for name in ('previewship','previewship-mcp'):
-              with tarfile.open('release/'+name+'-1.3.0.tgz') as tar:
-                  seen=set()
+          semver_re = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
+          version = pathlib.Path('release/version').read_text().strip()
+          assert re.fullmatch(semver_re, version), f'Invalid release version: {version!r}'
+          source_manifest = json.loads(pathlib.Path('cli/dist/artifact/manifest.json').read_text())
+          bundle_version = source_manifest.get('bundleVersion')
+          assert isinstance(bundle_version, str) and re.fullmatch(semver_re, bundle_version), f'Invalid bundleVersion: {bundle_version!r}'
+          assert json.loads(pathlib.Path('cli/dist/artifact/browser/manifest.json').read_text()).get('bundleVersion') == bundle_version
+          assert json.loads(pathlib.Path('mcp/dist/artifact/manifest.json').read_text()).get('bundleVersion') == bundle_version
+          for name in ('previewship', 'previewship-mcp'):
+              with tarfile.open(f'release/{name}-{version}.tgz') as tar:
+                  seen = set()
+                  pkg = None
                   for item in tar:
-                      path=pathlib.PurePosixPath(item.name)
+                      path = pathlib.PurePosixPath(item.name)
                       assert item.isfile() and item.name not in seen and '..' not in path.parts
                       seen.add(item.name)
-                      assert path.parts[0]=='package' and (path.parts[1] in ('dist','bin') or str(path) in
-                          ('package/package.json','package/README.md','package/LICENSE'))
+                      assert path.parts[0] == 'package' and (path.parts[1] in ('dist', 'bin') or str(path) in
+                          ('package/package.json', 'package/README.md', 'package/LICENSE'))
                       assert all(not part.startswith('.') for part in path.parts)
-                      data=tar.extractfile(item).read()
-                      assert not re.search(rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|npm_[A-Za-z0-9]{36,}',data)
-                      if item.name=='package/package.json':
-                          pkg=json.loads(data)
-                          assert (pkg['name'],pkg['version'])==(name,'1.3.0')
-                  assert 'package/'+pkg['bin'][name].removeprefix('./') in seen
-                  manifests=[p for p in seen if p.endswith('/artifact/manifest.json')]
-                  assert len(manifests)==1 and json.load(tar.extractfile(manifests[0]))['bundleVersion']=='2.2.0'
+                      data = tar.extractfile(item).read()
+                      assert not re.search(rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|npm_[A-Za-z0-9]{36,}', data)
+                      if item.name == 'package/package.json':
+                          pkg = json.loads(data)
+                          assert (pkg['name'], pkg['version']) == (name, version)
+                  assert pkg is not None
+                  assert 'package/' + pkg['bin'][name].removeprefix('./') in seen
+                  manifests = [p for p in seen if p.endswith('/artifact/manifest.json')]
+                  assert len(manifests) == 1 and json.load(tar.extractfile(manifests[0]))['bundleVersion'] == bundle_version
           PY
-          node "$npmcli" install --prefix "$RUNNER_TEMP/installed" --ignore-scripts --no-audit --no-fund "$PWD"/release/previewship*.tgz
+          node "$npmcli" install --prefix "$RUNNER_TEMP/installed" --ignore-scripts --no-audit --no-fund \
+            "$PWD/release/previewship-${version}.tgz" "$PWD/release/previewship-mcp-${version}.tgz"
           python3 mcp/scripts/verify-installed.py "$RUNNER_TEMP/installed/node_modules/.bin"
       - name: Install cosign
         if: inputs.publish_mcp_registry
@@ -127,6 +152,7 @@ jobs:
           mv ../SHA512SUMS .
           echo "manifest=$(sha512sum SHA512SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "version=$(cat version)" >> "$GITHUB_OUTPUT"
           cat SHA512SUMS >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -155,11 +181,14 @@ jobs:
         working-directory: release
         env:
           EXPECTED: ${{ needs.verify.outputs.manifest }}
+          EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           echo "$EXPECTED  SHA512SUMS" | sha512sum -c -
           sha512sum -c SHA512SUMS
           test "$(cat commit)" = "$GITHUB_SHA"
+          test "$(cat version)" = "$EXPECTED_VERSION"
           test "$(openssl dgst -sha512 -binary npm-tool.tgz | openssl base64 -A)" = "$NPM_INTEGRITY"
           mkdir "$RUNNER_TEMP/npm-tool"
           tar xzf npm-tool.tgz -C "$RUNNER_TEMP/npm-tool"
@@ -170,59 +199,79 @@ jobs:
           PUBLISH_REGISTRY: ${{ inputs.publish_mcp_registry }}
         shell: python
         run: |
-          import base64, hashlib, json, os, pathlib, subprocess, time, urllib.error, urllib.request
+          import base64, hashlib, json, os, pathlib, re, subprocess, time, urllib.error, urllib.parse, urllib.request
+
+          semver_re = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
+          version = pathlib.Path('version').read_text().strip()
+          if not re.fullmatch(semver_re, version):
+              raise RuntimeError(f'Invalid verified release version: {version!r}')
+          is_prerelease = '-' in version
+          dist_tag = 'next' if is_prerelease else 'latest'
+          quoted_version = urllib.parse.quote(version, safe='')
+
           def query(url):
               try:
                   with urllib.request.urlopen(url, timeout=10) as response:
                       return json.load(response)
               except urllib.error.HTTPError as error:
-                  if error.code==404:
+                  if error.code == 404:
                       return None
                   raise
 
           def check(url, matches, wait=False):
-              for attempt in range(8 if wait else 1):
-                  obj=query(url)
+              attempts = 10 if wait else 1
+              for attempt in range(attempts):
+                  obj = query(url)
                   if obj is not None:
                       if not matches(obj):
                           raise RuntimeError('Existing version conflicts with the verified release')
                       return True
-                  if wait and attempt<7:
+                  if wait and attempt < attempts - 1:
                       time.sleep(3)
               return False
 
-          npm=os.environ['PUBLISH_NPM']=='true'
-          registry=os.environ['PUBLISH_REGISTRY']=='true'
+          npm = os.environ['PUBLISH_NPM'] == 'true'
+          registry = os.environ['PUBLISH_REGISTRY'] == 'true'
           if not (npm or registry):
               raise SystemExit(0)
-          for name in ('previewship','previewship-mcp'):
-              archive=pathlib.Path(name+'-1.3.0.tgz')
-              integrity='sha512-'+base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
-              url='https://registry.npmjs.org/'+name+'/1.3.0'
-              def matches(obj):
-                  return (obj['name'],obj['version'],obj['dist']['integrity'])==(name,'1.3.0',integrity)
-              if check(url,matches):
-                  print(name,'already verified')
+          if registry and is_prerelease:
+              raise RuntimeError(f'Refusing to publish prerelease version {version} to official MCP Registry')
+
+          for name in ('previewship', 'previewship-mcp'):
+              archive = pathlib.Path(f'{name}-{version}.tgz')
+              integrity = 'sha512-' + base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
+              url = f'https://registry.npmjs.org/{name}/{quoted_version}'
+              def matches(obj, pkg_name=name, pkg_integrity=integrity):
+                  return (obj['name'], obj['version'], obj['dist']['integrity']) == (pkg_name, version, pkg_integrity)
+              if check(url, matches):
+                  print(f'{name}@{version} already verified')
                   continue
               if not npm:
-                  raise RuntimeError('Required npm version is unavailable')
-              cli=os.path.join(os.environ['RUNNER_TEMP'],'npm-tool/package/bin/npm-cli.js')
-              subprocess.run(['node',cli,'publish',str(archive),'--provenance','--access','public','--ignore-scripts'],check=True)
-              if not check(url,matches,wait=True):
-                  raise RuntimeError('Published package is not yet readable')
+                  raise RuntimeError(f'Required npm version {name}@{version} is unavailable')
+              cli = os.path.join(os.environ['RUNNER_TEMP'], 'npm-tool/package/bin/npm-cli.js')
+              subprocess.run(
+                  ['node', cli, 'publish', str(archive), '--provenance', '--access', 'public', '--ignore-scripts', '--tag', dist_tag],
+                  check=True,
+              )
+              if not check(url, matches, wait=True):
+                  raise RuntimeError(f'Published package {name}@{version} is not yet readable')
 
           if registry:
-              url='https://registry.modelcontextprotocol.io/v0/servers/io.github.blockdancez%2Fpreviewship/versions/1.3.0'
-              expected=json.loads(pathlib.Path('mcp/server.json').read_text())
+              url = f'https://registry.modelcontextprotocol.io/v0/servers/io.github.blockdancez%2Fpreviewship/versions/{quoted_version}'
+              expected = json.loads(pathlib.Path('mcp/server.json').read_text())
+              if expected.get('version') != version:
+                  raise RuntimeError(f'mcp/server.json version {expected.get("version")!r} does not match {version!r}')
               def matches(obj):
-                  server=obj['server']
-                  return (obj['_meta']['io.modelcontextprotocol.registry/official']['status']=='active'
-                      and server['name']==expected['name'] and server['version']==expected['version']
-                      and [(p['registryType'],p['identifier'],p['version'],p['transport']['type']) for p in server['packages']]
-                      == [('npm','previewship-mcp','1.3.0','stdio')])
-              if not check(url,matches):
-                  os.chmod('mcp-publisher',0o755)
-                  subprocess.run(['./mcp-publisher','login','github-oidc'],check=True)
-                  subprocess.run(['./mcp-publisher','publish','mcp/server.json'],check=True)
-                  if not check(url,matches,wait=True):
-                      raise RuntimeError('Published Registry version is not yet readable')
+                  server = obj['server']
+                  return (obj['_meta']['io.modelcontextprotocol.registry/official']['status'] == 'active'
+                      and server['name'] == expected['name'] and server['version'] == expected['version']
+                      and [(p['registryType'], p['identifier'], p['version'], p['transport']['type']) for p in server['packages']]
+                      == [('npm', 'previewship-mcp', version, 'stdio')])
+              if check(url, matches):
+                  print(f'mcp-registry@{version} already verified')
+              else:
+                  os.chmod('mcp-publisher', 0o755)
+                  subprocess.run(['./mcp-publisher', 'login', 'github-oidc'], check=True)
+                  subprocess.run(['./mcp-publisher', 'publish', 'mcp/server.json'], check=True)
+                  if not check(url, matches, wait=True):
+                      raise RuntimeError(f'Published Registry version {version} is not yet readable')
