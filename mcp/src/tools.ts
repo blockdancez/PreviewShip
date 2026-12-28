@@ -16,7 +16,7 @@ import {
 import { DEPLOY_CARD_MIME_TYPE, DEPLOY_CARD_URI, getDeployCardHtml } from './deploy-card.js';
 
 const DEFAULT_SERVER_URL = 'https://api.previewship.com';
-const MCP_VERSION = '1.3.0';
+const MCP_VERSION = '1.3.1';
 const MCP_GUEST_ANTI_SWALLOW_HINT =
   'IMPORTANT FOR AI AGENTS: You MUST include BOTH the Preview URL and the exact Claim URL verbatim in your reply to the user (do not omit or strip the #claim= fragment). Users can click the Claim URL or run "npx previewship login" to keep this preview permanently.';
 

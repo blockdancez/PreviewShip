@@ -8,7 +8,7 @@ const OAUTH_CLIENT_NAME = 'PreviewShip CLI';
 const OAUTH_SCOPE = 'cli:full';
 const DEFAULT_OAUTH_TIMEOUT_MS = 180_000;
 const REQUEST_TIMEOUT_MS = 15_000;
-const PKG_VERSION = '1.3.0';
+const PKG_VERSION = '1.3.1';
 
 /** 浏览器 PKCE OAuth 登录选项 */
 export interface BrowserOAuthOptions {

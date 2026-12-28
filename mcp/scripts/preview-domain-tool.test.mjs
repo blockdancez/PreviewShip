@@ -34,7 +34,7 @@ function parseMultipartFields(contentType, bodyBuffer) {
   return fields;
 }
 
-test('MCP 1.3.0: deploy_preview / update_project_slug / list_projects / get_project / deploy-card 短域契约全覆盖', { timeout: 25000 }, async () => {
+test('MCP 1.3.1: deploy_preview / update_project_slug / list_projects / get_project / deploy-card 短域契约全覆盖', { timeout: 25000 }, async () => {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), 'previewship-mcp-domain-'));
   const fakeHome = path.join(rootDir, 'home');
   const siteDir = path.join(rootDir, 'site');
@@ -313,7 +313,7 @@ test('MCP 1.3.0: deploy_preview / update_project_slug / list_projects / get_proj
     const cardBytes = Buffer.byteLength(cardHtml, 'utf8');
     assert.ok(cardBytes < 32768, `deploy-card 超过 32 KiB: ${cardBytes}`);
     assert.doesNotMatch(cardHtml, /<script[^>]+src=|<link[^>]+href=/i);
-    assert.match(cardHtml, /version:'1\.3\.0'/);
+    assert.match(cardHtml, /version:'1\.3\.1'/);
 
     const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(cardHtml);
     assert.ok(scriptMatch);
@@ -456,7 +456,7 @@ test('MCP dist/index.js 真实 stdio 握手、schema 与 tools/call update_proje
       capabilities: {},
       clientInfo: { name: 'test-client', version: '1.0.0' },
     });
-    assert.equal(init.result.serverInfo.version, '1.3.0');
+    assert.equal(init.result.serverInfo.version, '1.3.1');
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} }) + '\n');
 
     const listed = await rpc(2, 'tools/list', {});

@@ -24,7 +24,7 @@ import { ApiError } from './types.js';
 const REQUEST_TIMEOUT_MS = 10_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-const PKG_VERSION = '1.3.0';
+const PKG_VERSION = '1.3.1';
 
 /** 客户端鉴权凭据：支持历史纯字符串 API Key，或显式区分 api_key / oauth Bearer */
 export type ApiClientAuth = string | { kind: 'api_key' | 'oauth'; token: string };

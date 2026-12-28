@@ -51,7 +51,7 @@ const EXIT_SUCCESS = 0;
 const EXIT_BUSINESS_ERROR = 1;
 const EXIT_CONFIG_ERROR = 2;
 const EXIT_NETWORK_ERROR = 3;
-const CLI_VERSION = '1.3.0';
+const CLI_VERSION = '1.3.1';
 const BILLING_URL = 'https://previewship.com/billing';
 
 /** 是否 JSON 输出模式 */

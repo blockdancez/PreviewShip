@@ -4,7 +4,7 @@ import { registerTools } from './tools.js';
 
 const server = new McpServer({
   name: 'previewship',
-  version: '1.3.0',
+  version: '1.3.1',
 });
 
 registerTools(server);
