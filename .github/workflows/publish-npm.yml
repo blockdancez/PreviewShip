@@ -165,7 +165,7 @@ jobs:
     needs: verify
     if: inputs.publish_npm || inputs.publish_mcp_registry
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
@@ -219,7 +219,7 @@ jobs:
                   raise
 
           def check(url, matches, wait=False):
-              attempts = 10 if wait else 1
+              attempts = 36 if wait else 1
               for attempt in range(attempts):
                   obj = query(url)
                   if obj is not None:
@@ -227,7 +227,8 @@ jobs:
                           raise RuntimeError('Existing version conflicts with the verified release')
                       return True
                   if wait and attempt < attempts - 1:
-                      time.sleep(3)
+                      print(f'Waiting for {url} (attempt {attempt + 1}/{attempts})...', flush=True)
+                      time.sleep(10)
               return False
 
           npm = os.environ['PUBLISH_NPM'] == 'true'
@@ -244,7 +245,7 @@ jobs:
               def matches(obj, pkg_name=name, pkg_integrity=integrity):
                   return (obj['name'], obj['version'], obj['dist']['integrity']) == (pkg_name, version, pkg_integrity)
               if check(url, matches):
-                  print(f'{name}@{version} already verified')
+                  print(f'{name}@{version} already verified', flush=True)
                   continue
               if not npm:
                   raise RuntimeError(f'Required npm version {name}@{version} is unavailable')
@@ -268,7 +269,7 @@ jobs:
                       and [(p['registryType'], p['identifier'], p['version'], p['transport']['type']) for p in server['packages']]
                       == [('npm', 'previewship-mcp', version, 'stdio')])
               if check(url, matches):
-                  print(f'mcp-registry@{version} already verified')
+                  print(f'mcp-registry@{version} already verified', flush=True)
               else:
                   os.chmod('mcp-publisher', 0o755)
                   subprocess.run(['./mcp-publisher', 'login', 'github-oidc'], check=True)
