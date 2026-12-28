@@ -17,6 +17,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument('bin_dir', type=Path, help='node_modules/.bin containing both installed packages')
 bins = parser.parse_args().bin_dir.resolve()
 repo = Path(__file__).resolve().parents[2]
+# 动态读取 mcp/package.json 中的版本号，避免每次发版手工同步脚本断言。
+expected_mcp_version = json.loads((Path(__file__).resolve().parents[1] / 'package.json').read_text())['version']
+assert isinstance(expected_mcp_version, str) and expected_mcp_version
 chart = (repo / 'cli/artifact/fixtures/chart.tsx').read_text()
 records = []
 mode = 'READY'
@@ -146,7 +149,7 @@ with tempfile.TemporaryDirectory() as directory:
             return rpc('tools/call', {'name':name,'arguments':args})
         try:
             negotiated = rpc('initialize',{'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'offline-fixture','version':'1'}})
-            assert negotiated['serverInfo']['version'] == '1.3.0'
+            assert negotiated['serverInfo']['version'] == expected_mcp_version
             rpc('notifications/initialized',{},True)
             tools_list = rpc('tools/list',{})['tools']
             assert {'deploy_preview','update_project_slug'} <= {x['name'] for x in tools_list}
